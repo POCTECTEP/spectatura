@@ -51,8 +51,8 @@ services:
       CLICKHOUSE_USER: "${CLICKHOUSE_USER}"
       CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
     ports:
-      - "${CLICKHOUSE_PORT}:9000"
-      - "8123:8123"
+      - "${CLICKHOUSE_PORT_1}:9000"
+      - "${CLICKHOUSE_PORT_2}:8123"
     volumes:
       - ./containers/data/clickhouse:/var/lib/clickhouse
       - ./containers/init/clickhouse:/docker-entrypoint-initdb.d
