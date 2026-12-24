@@ -30,7 +30,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_NAME} # В .env это POSTGRES_NAME
+      POSTGRES_DB: ${POSTGRES_NAME}
     volumes:
       - ./containers/data/postgres:/var/lib/postgresql/data
       - ./containers/init/postgres:/docker-entrypoint-initdb.d
@@ -47,6 +47,9 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:latest
     container_name: clickhouse
+    environment:
+      CLICKHOUSE_USER: "${CLICKHOUSE_USER}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
     ports:
       - "${CLICKHOUSE_PORT}:9000"
       - "8123:8123"
