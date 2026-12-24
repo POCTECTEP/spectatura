@@ -1,7 +1,7 @@
-CREATE DATABASE IF NOT EXISTS marketcontrol_db ENGINE = Atomic;
+CREATE DATABASE IF NOT EXISTS production ENGINE = Atomic;
 
 -- 1. historical_data
-CREATE TABLE IF NOT EXISTS marketcontrol_db.historical_data (
+CREATE TABLE IF NOT EXISTS production.historical_data (
     timestamp DateTime('Europe/Moscow') NOT NULL,
     item_id UInt32 NOT NULL,
     purchase_price Decimal(10, 2) NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS marketcontrol_db.historical_data (
 ORDER BY (item_id, timestamp);
 
 -- 2. data_for_neural_network
-CREATE TABLE IF NOT EXISTS marketcontrol_db.data_for_neural_network (
+CREATE TABLE IF NOT EXISTS production.data_for_neural_network (
     timestamp DateTime('Europe/Moscow') NOT NULL,
     item_id UInt32 NOT NULL,
     hour_sin Float64 NOT NULL,
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS marketcontrol_db.data_for_neural_network (
 ORDER BY (item_id, timestamp);
 
 -- 3. audit_log
-CREATE TABLE IF NOT EXISTS marketcontrol_db.audit_log (
+CREATE TABLE IF NOT EXISTS production.audit_log (
     timestamp DateTime64(6, 'Europe/Moscow') NOT NULL,
     level LowCardinality(String) NOT NULL,
     source LowCardinality(String) NOT NULL,
