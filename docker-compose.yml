@@ -1,5 +1,3 @@
-version: '3.8'
-
 # 1. Общие переменные для микросервисов (берутся из .env)
 x-common-env: &common-env
   POSTGRES_DSN: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_NAME}?sslmode=disable"
