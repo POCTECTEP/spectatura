@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS production.audit_log (
     level LowCardinality(String) NOT NULL,
     source LowCardinality(String) NOT NULL,
     message String NOT NULL,
-    duration UInt32
+    duration Nullable(UInt32)
 ) ENGINE = MergeTree()
 ORDER BY timestamp
 TTL toDateTime(timestamp) + INTERVAL 30 DAY;
