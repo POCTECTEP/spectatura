@@ -9,11 +9,11 @@ CREATE TABLE IF NOT EXISTS production.historical_data (
     purchases_count UInt32 NOT NULL,
     sales_count UInt32 NOT NULL,
     missed_updates UInt16 NOT NULL
-) ENGINE = MergeTree()
+) ENGINE = ReplacingMergeTree()
 ORDER BY (item_id, timestamp);
 
--- 2. data_for_neural_network
-CREATE TABLE IF NOT EXISTS production.data_for_neural_network (
+-- 2. data_for_neuralnet
+CREATE TABLE IF NOT EXISTS production.data_for_neuralnet (
     timestamp DateTime('Europe/Moscow') NOT NULL,
     item_id UInt32 NOT NULL,
     hour_sin Float64 NOT NULL,
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS production.data_for_neural_network (
     relative_bid_strength Float64 NOT NULL,
     liquidity_depth_log Float64 NOT NULL,
     target Int8 NOT NULL
-) ENGINE = MergeTree()
+) ENGINE = ReplacingMergeTree()
 ORDER BY (item_id, timestamp);
 
 -- 3. audit_log
