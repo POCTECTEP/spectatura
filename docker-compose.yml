@@ -64,9 +64,16 @@ services:
     container_name: redis
     ports:
       - "${REDIS_PORT}:6379"
-    command: redis-server --appendonly yes
+    command: >
+      sh -c '
+        redis-server --appendonly yes &
+        until redis-cli ping 2>/dev/null | grep -q PONG; do sleep 0.5; done;
+        sh /docker-entrypoint-initdb.d/01-init.sh;
+        wait
+      '
     volumes:
       - ./containers/data/redis:/data
+      - ./containers/init/redis:/docker-entrypoint-initdb.d
     networks:
       - backend
     restart: unless-stopped
