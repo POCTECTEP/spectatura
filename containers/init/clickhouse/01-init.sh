@@ -1,7 +1,21 @@
-CREATE DATABASE IF NOT EXISTS production ENGINE = Atomic;
+#!/bin/sh
+# Инициализация схемы ClickHouse при первом старте контейнера.
+# Имя базы данных берётся из переменной окружения CLICKHOUSE_NAME,
+# которая прокидывается из .env через docker-compose.
+set -eu
+
+: "${CLICKHOUSE_NAME:?CLICKHOUSE_NAME is not set: добавьте его в .env и в environment сервиса clickhouse в docker-compose}"
+
+# На время инициализации entrypoint образа поднимает временный сервер
+# только на localhost; пользователь и пароль — те, что переданы контейнеру.
+clickhouse-client --multiquery \
+    --host 127.0.0.1 \
+    --user "${CLICKHOUSE_USER:-default}" \
+    --password "${CLICKHOUSE_PASSWORD:-}" <<SQL
+CREATE DATABASE IF NOT EXISTS "${CLICKHOUSE_NAME}" ENGINE = Atomic;
 
 -- 1. historical_data
-CREATE TABLE IF NOT EXISTS production.historical_data (
+CREATE TABLE IF NOT EXISTS "${CLICKHOUSE_NAME}".historical_data (
     timestamp DateTime('Europe/Moscow') NOT NULL,
     item_id UInt32 NOT NULL,
     purchase_price Decimal(10, 2) NOT NULL,
@@ -13,7 +27,7 @@ CREATE TABLE IF NOT EXISTS production.historical_data (
 ORDER BY (item_id, timestamp);
 
 -- 2. data_for_neuralnet
-CREATE TABLE IF NOT EXISTS production.data_for_neuralnet (
+CREATE TABLE IF NOT EXISTS "${CLICKHOUSE_NAME}".data_for_neuralnet (
     timestamp DateTime('Europe/Moscow') NOT NULL,
     item_id UInt32 NOT NULL,
     hour_sin Float64 NOT NULL,
@@ -45,7 +59,7 @@ CREATE TABLE IF NOT EXISTS production.data_for_neuralnet (
 ORDER BY (item_id, timestamp);
 
 -- 3. audit_log
-CREATE TABLE IF NOT EXISTS production.audit_log (
+CREATE TABLE IF NOT EXISTS "${CLICKHOUSE_NAME}".audit_log (
     timestamp DateTime64(6, 'Europe/Moscow') NOT NULL,
     level LowCardinality(String) NOT NULL,
     source LowCardinality(String) NOT NULL,
@@ -54,3 +68,4 @@ CREATE TABLE IF NOT EXISTS production.audit_log (
 ) ENGINE = MergeTree()
 ORDER BY timestamp
 TTL toDateTime(timestamp) + INTERVAL 30 DAY;
+SQL
