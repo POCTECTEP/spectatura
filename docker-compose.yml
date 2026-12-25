@@ -48,6 +48,7 @@ services:
     environment:
       CLICKHOUSE_USER: "${CLICKHOUSE_USER}"
       CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+      CLICKHOUSE_NAME: "${CLICKHOUSE_NAME}"
     ports:
       - "${CLICKHOUSE_PORT_1}:9000"
       - "${CLICKHOUSE_PORT_2}:8123"
