@@ -12,8 +12,8 @@ CREATE TABLE IF NOT EXISTS production.historical_data (
 ) ENGINE = MergeTree()
 ORDER BY (item_id, timestamp);
 
--- 2. data_for_neural_network
-CREATE TABLE IF NOT EXISTS production.data_for_neural_network (
+-- 2. data_for_neuralnet
+CREATE TABLE IF NOT EXISTS production.data_for_neuralnet (
     timestamp DateTime('Europe/Moscow') NOT NULL,
     item_id UInt32 NOT NULL,
     hour_sin Float64 NOT NULL,
