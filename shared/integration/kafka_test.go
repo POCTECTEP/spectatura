@@ -31,7 +31,7 @@ func TestKafkaClient(t *testing.T) {
 			t.Fatalf("первая запись в новый топик упала: %v", firstLine(err.Error()))
 		}
 		if err := p.Close(); err != nil {
-			t.Logf("Close: %v", err)
+			t.Fatalf("Close (async-доставка не прошла): %v", err)
 		}
 		t.Logf("PASS первая запись в совсем новый топик %q: без ошибки (AllowAutoTopicCreation + ретрай)", topic)
 
@@ -56,7 +56,9 @@ func TestKafkaClient(t *testing.T) {
 				t.Fatalf("send %d: %v", i, err)
 			}
 		}
-		p.Close()
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close (async-доставка сообщений не прошла): %v", err)
+		}
 
 		c := shkafka.NewClient(brokers)
 		msgs, err := c.ReadAll(ctx, topic, fresh("grp-itest-all"))
@@ -87,7 +89,9 @@ func TestKafkaClient(t *testing.T) {
 		topic := fresh("zz-itest-ram")
 		p := shkafka.NewProducer(brokers, topic)
 		p.Send(ctx, []byte("k1"), []byte("v1"))
-		p.Close()
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close (async-доставка сообщений не прошла): %v", err)
+		}
 
 		c := shkafka.NewClient(brokers)
 		m1, e1 := c.ReadAllWithoutMark(ctx, topic)
@@ -109,7 +113,9 @@ func TestKafkaClient(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			p.Send(ctx, []byte("k"), []byte("tiny"))
 		}
-		p.Close()
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close (async-доставка сообщений не прошла): %v", err)
+		}
 
 		c := shkafka.NewClient(brokers)
 		lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -137,7 +143,9 @@ func TestKafkaClient(t *testing.T) {
 		p := shkafka.NewProducer(brokers, topic)
 		p.Send(ctx, []byte("k1"), []byte("msg-1"))
 		p.Send(ctx, []byte("k2"), []byte("msg-2"))
-		p.Close()
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close (async-доставка сообщений не прошла): %v", err)
+		}
 
 		c := shkafka.NewClient(brokers)
 		group := fresh("grp-itest-herr")
@@ -187,6 +195,8 @@ func TestKafkaClient(t *testing.T) {
 		} else {
 			t.Logf("PASS nil-ключ принят (Hash-баллансер)")
 		}
-		p.Close()
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close (async-доставка сообщений не прошла): %v", err)
+		}
 	})
 }
