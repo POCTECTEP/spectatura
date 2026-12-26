@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -38,6 +39,10 @@ func (c *Client) Exec(ctx context.Context, sql string, params ...any) error {
 	return c.Conn.Exec(ctx, sql, params...)
 }
 
+// Query выполняет запрос и возвращает строки в виде maps: имя колонки -> значение.
+// Значения — нативные Go-типы, соответствующие типам колонок (driver.ColumnType.ScanType);
+// NULL передаётся как nil. clickhouse-go v2 не поддерживает скан в *any,
+// поэтому для каждой колонки выделяем конкретный destination через reflection по ScanType.
 func (c *Client) Query(ctx context.Context, sql string, params ...any) ([]map[string]any, error) {
 	rows, err := c.Conn.Query(ctx, sql, params...)
 	if err != nil {
@@ -45,32 +50,50 @@ func (c *Client) Query(ctx context.Context, sql string, params ...any) ([]map[st
 	}
 	defer rows.Close()
 
-	var result []map[string]any
-	cols := rows.Columns()
+	cols := rows.ColumnTypes()
+	names := rows.Columns()
 
+	var result []map[string]any
 	for rows.Next() {
-		values := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range values {
-			ptrs[i] = &values[i]
+		holders := make([]reflect.Value, len(cols))
+		dests := make([]any, len(cols))
+		for i, col := range cols {
+			scanType := col.ScanType()
+			if scanType == nil {
+				return nil, fmt.Errorf("clickhouse: unsupported column type for %q", names[i])
+			}
+			holders[i] = reflect.New(scanType)
+			dests[i] = holders[i].Interface()
 		}
-		if err := rows.Scan(ptrs...); err != nil {
+		if err := rows.Scan(dests...); err != nil {
 			return nil, err
 		}
-		rowMap := make(map[string]any)
+		row := make(map[string]any, len(cols))
 		for i, col := range cols {
-			rowMap[col] = values[i]
+			v := holders[i].Elem()
+			if col.Nullable() {
+				// Nullable-колонки сканируются в *T: NULL -> nil, иначе раскрываем указатель.
+				if v.IsNil() {
+					row[names[i]] = nil
+					continue
+				}
+				v = v.Elem()
+			}
+			row[names[i]] = v.Interface()
 		}
-		result = append(result, rowMap)
+		result = append(result, row)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
 	return result, nil
 }
 
 func (c *Client) NewBatch(ctx context.Context, query string) (driver.Batch, error) {
 	return c.Conn.PrepareBatch(ctx, query)
+}
+
+// Close закрывает пул соединений клиента.
+func (c *Client) Close() error {
+	return c.Conn.Close()
 }
