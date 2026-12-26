@@ -1,62 +1,41 @@
+// Command app — точка входа сервиса external-ingestion.
+//
+// Сейчас это ручной прогон: один запрос актуальных данных к внешнему API
+// Standoff 2 и превью ответа в консоль, чтобы проверить, что коллектор
+// работает. Позже здесь появится полноценный цикл сбора (Kafka/БД).
 package main
 
 import (
-	"context"
+	"fmt"
 	"log"
-	"os"
-	"os/signal"
-	"syscall"
 
-	"project/shared/postgres"
+	"project/services/external-ingestion/collector"
+	"project/shared/env"
 )
 
+// previewLimit — сколько байт ответа печатать в консоль. Полный JSON рынка
+// может быть очень большим, целиком его выводить не нужно.
+const previewLimit = 500
+
 func main() {
-	// Создаем контекст для корректного завершения работы
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	// Подхватываем .env из корня проекта (обход дерева вверх от каталога запуска).
+	env.Load()
 
-	// 1. Получаем DSN (строку подключения) из переменных окружения
-	dsn := os.Getenv("POSTGRES_DSN")
-	if dsn == "" {
-		// Фолбэк для локального запуска (без Docker), чтобы ты мог просто запустить go run
-		// Обрати внимание: порт 6010, юзер postgres, база production
-		dsn = "postgres://postgres:postgres@localhost:6010/production?sslmode=disable"
-	}
-
-	// 2. Подключаемся к Postgres (10 соединений в пуле)
-	db, err := postgres.NewClient(ctx, dsn, 10)
+	// URL с авторизацией лежит в EXTERNAL_STANDOFF2_API_TOKEN; коллектор сам
+	// читает его из окружения и делает запрос.
+	data, err := collector.CollectActualData()
 	if err != nil {
-		log.Fatalf("failed to connect to postgres: %v", err)
-	}
-	defer db.Close()
-	log.Println("successfully connected to postgres")
-
-	// 3. Делаем тестовый запрос к таблице games
-	log.Println("fetching games from database...")
-	rows, err := db.Query(ctx, "SELECT game_id, game_name FROM games")
-	if err != nil {
-		log.Fatalf("failed to execute query: %v", err)
+		// ВНИМАНИЕ: текст ошибки от net/http может содержать URL вместе с
+		// учётными данными (авторизация вшита в строку URL), поэтому это
+		// только для локального вывода в консоль — в логи сервиса не печатать.
+		log.Fatalf("collect actual data failed: %v", err)
 	}
 
-	// 4. Выводим результат в лог
-	if len(rows) == 0 {
-		log.Println("no games found in database")
-	} else {
-		log.Printf("successfully fetched %d games:", len(rows))
-		for _, row := range rows {
-			// Так как мы используем map[string]any, приводим типы
-			gameID := row["game_id"]
-			gameName := row["game_name"]
-			log.Printf("- id: %v, name: %v", gameID, gameName)
-		}
+	preview := string(data)
+	if len(preview) > previewLimit {
+		preview = preview[:previewLimit] + fmt.Sprintf("... (всего %d байт)", len(data))
 	}
 
-	log.Println("external-ingestion service is running...")
-
-	// 5. Ждем сигнала на выключение (Ctrl+C)
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
-	log.Println("external-ingestion service shutting down")
+	log.Printf("OK: получен валидный JSON, %d байт", len(data))
+	log.Printf("превью: %s", preview)
 }
