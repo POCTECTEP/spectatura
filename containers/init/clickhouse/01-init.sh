@@ -17,7 +17,7 @@ CREATE DATABASE IF NOT EXISTS "${CLICKHOUSE_NAME}" ENGINE = Atomic;
 -- 1. historical_data
 CREATE TABLE IF NOT EXISTS "${CLICKHOUSE_NAME}".historical_data (
     timestamp DateTime('Europe/Moscow') NOT NULL,
-    item_id UInt32 NOT NULL,
+    item_id Int32 NOT NULL,
     purchase_price Decimal(10, 2) NOT NULL,
     sale_price Decimal(10, 2) NOT NULL,
     purchases_count UInt32 NOT NULL,
@@ -29,7 +29,7 @@ ORDER BY (item_id, timestamp);
 -- 2. data_for_neuralnet
 CREATE TABLE IF NOT EXISTS "${CLICKHOUSE_NAME}".data_for_neuralnet (
     timestamp DateTime('Europe/Moscow') NOT NULL,
-    item_id UInt32 NOT NULL,
+    item_id Int32 NOT NULL,
     hour_sin Float64 NOT NULL,
     hour_cos Float64 NOT NULL,
     day_sin Float64 NOT NULL,
