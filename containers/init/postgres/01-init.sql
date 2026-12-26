@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS notify_subscriptions (
 		AND (tracking_target_id NOT IN (2, 3) OR preferred_price IS NOT NULL)
 	)
 );
-CREATE INDEX IF NOT EXISTS idx_notify_subscriptions__user_id ON notify_subscriptions (user_id);
+-- отдельного индекса на user_id нет: выборку по пользователю покрывает левый префикс UNIQUE (user_id, item_id)
 CREATE INDEX IF NOT EXISTS idx_notify_subscriptions__item_id ON notify_subscriptions (item_id);
 
 -- 10. blacklist
