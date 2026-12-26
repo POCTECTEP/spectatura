@@ -46,6 +46,12 @@ const (
 	// прежде чем считать топик вычитанным.
 	drainIdleTimeout = 2 * time.Second
 
+	// firstReadTimeout — окно ожидания ПЕРВОГО сообщения: на холодном брокере
+	// ридер с новой группой может начать доставлять позже drainIdleTimeout
+	// (бутстрап офсетов группы), и короткое окно заставило бы ReadAll вернуть
+	// пусто при уже лежащих в топике сообщениях.
+	firstReadTimeout = 10 * time.Second
+
 	// sendRetryInterval — пауза между попытками записи, пока брокер создаёт топик.
 	sendRetryInterval = 200 * time.Millisecond
 	// sendMaxRetries — максимум повторов записи при временных ошибках (итого ~3s).
@@ -89,7 +95,8 @@ func (p *Producer) Close() error {
 
 // ReadAll вычитывает все доступные сейчас сообщения топика для consumer-группы,
 // коммитя офсеты по мере чтения (at-most-once на группу). Возвращается, когда
-// drainIdleTimeout не приходит ни одного нового сообщения.
+// drainIdleTimeout не приходит ни одного нового сообщения; первое сообщение
+// ждём до firstReadTimeout (холодный бутстрап группы на холодном брокере).
 func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Message, error) {
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     c.brokers,
@@ -100,8 +107,9 @@ func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Mess
 	defer r.Close()
 
 	var msgs []kafka.Message
+	readTimeout := firstReadTimeout
 	for {
-		readCtx, cancel := context.WithTimeout(ctx, drainIdleTimeout)
+		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 		msg, err := r.ReadMessage(readCtx)
 		cancel()
 
@@ -115,6 +123,7 @@ func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Mess
 			return nil, fmt.Errorf("failed to read message: %w", err)
 		}
 		msgs = append(msgs, msg)
+		readTimeout = drainIdleTimeout
 	}
 	return msgs, nil
 }
@@ -131,8 +140,9 @@ func (c *Client) ReadAllWithoutMark(ctx context.Context, topic string) ([]kafka.
 	defer r.Close()
 
 	var msgs []kafka.Message
+	readTimeout := firstReadTimeout
 	for {
-		readCtx, cancel := context.WithTimeout(ctx, drainIdleTimeout)
+		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 		msg, err := r.FetchMessage(readCtx)
 		cancel()
 
@@ -143,6 +153,7 @@ func (c *Client) ReadAllWithoutMark(ctx context.Context, topic string) ([]kafka.
 			return nil, fmt.Errorf("failed to fetch message: %w", err)
 		}
 		msgs = append(msgs, msg)
+		readTimeout = drainIdleTimeout
 	}
 	return msgs, nil
 }
