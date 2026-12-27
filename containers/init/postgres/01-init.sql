@@ -75,14 +75,14 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items__item_name ON items (item_name);
 
--- 7. localizations
-CREATE TABLE IF NOT EXISTS localizations (
+-- 7. languages
+CREATE TABLE IF NOT EXISTS languages (
 	language_id SMALLSERIAL PRIMARY KEY,
 	language_code TEXT UNIQUE NOT NULL,
 	language_translation JSONB
 );
-INSERT INTO localizations (language_id, language_code, language_translation) VALUES (1, 'en', '{"switch": "Language switched to English"}') ON CONFLICT DO NOTHING;
-SELECT setval(pg_get_serial_sequence('localizations', 'language_id'), (SELECT MAX(language_id) FROM localizations));
+INSERT INTO languages (language_id, language_code, language_translation) VALUES (1, 'en', '{"switch": "Language switched to English"}') ON CONFLICT DO NOTHING;
+SELECT setval(pg_get_serial_sequence('languages', 'language_id'), (SELECT MAX(language_id) FROM languages));
 
 -- 8. users
 CREATE TABLE IF NOT EXISTS users (
@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS users (
 	service_id SMALLINT NOT NULL REFERENCES services (service_id) ON DELETE RESTRICT,
 	external_user_id BIGINT NOT NULL,
 	username TEXT,
-	language_id SMALLINT NOT NULL DEFAULT 1 REFERENCES localizations (language_id) ON DELETE SET DEFAULT,
+	language_id SMALLINT NOT NULL DEFAULT 1 REFERENCES languages (language_id) ON DELETE SET DEFAULT,
 	truth_language TEXT NOT NULL,
 	joined TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	tariff_id SMALLINT NOT NULL DEFAULT 1 REFERENCES tariffs (tariff_id) ON DELETE SET DEFAULT,
