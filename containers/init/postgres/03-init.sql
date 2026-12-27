@@ -12,6 +12,10 @@
 --   * функции blacklist проверяют роль оператора: role_id оператора (banned_by)
 --     должен быть строго выше role_id цели (user_id); оператором может быть
 --     любой подходящий по роли пользователь, а не только автор прошлой блокировки;
+--   * действия от имени пользователя-субъекта запрещены забаненным — ошибка:
+--     notify_subscription_register, notify_subscription_delete,
+--     users_update_language. Исключение — users_update_username: им забаненного
+--     обновлять можно. Функции управления бан-листом ограничением не связаны;
 --   * ошибки RAISE EXCEPTION начинаются с имени функции и текста на русском;
 --   * ограничения CHECK/UNIQUE/FK схемы не обходятся — их ошибки propagates как есть.
 --
@@ -527,6 +531,7 @@ $$;
 --                              p_preferred_price) -> TEXT
 -- 1. Находит user_id по (service_id, external_user_id) и item_id по
 --    (game_id, external_item_id); если кто-то не найден — ошибка.
+--    Если user_id в blacklist — ошибка: забаненному подписки не оформляем.
 -- 2. tracking_target_id = 1 (Monitor): preferred_price принудительно NULL.
 --    tracking_target_id 2/3 (Sale/Purchase): preferred_price обязателен,
 --    иначе ошибка (см. также CHECK chk_notify_subscriptions__preferred_price).
@@ -565,6 +570,11 @@ BEGIN
     IF v_user_id IS NULL THEN
         RAISE EXCEPTION 'notify_subscription_register: пользователь (service_id=%, external_user_id=%) не найден',
             p_service_id, p_external_user_id;
+    END IF;
+
+    -- забаненному подписки не оформляем (исключение — users_update_username)
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_user_id) THEN
+        RAISE EXCEPTION 'notify_subscription_register: пользователь (user_id=%) заблокирован', v_user_id;
     END IF;
 
     SELECT item_id, item_name INTO v_item_id, v_item_name
@@ -623,6 +633,7 @@ $$;
 -- notify_subscription_delete(p_service_id, p_external_user_id, p_game_id,
 --                             p_external_item_id) — удалить подписку.
 -- Пользователь или предмет не найдены — no-op (удалять нечего).
+-- Пользователь в blacklist — ошибка: забаненному подписки не удаляем.
 CREATE OR REPLACE FUNCTION notify_subscription_delete(
     p_service_id       INTEGER,
     p_external_user_id BIGINT,
@@ -640,6 +651,12 @@ BEGIN
     FROM users
     WHERE service_id = p_service_id
       AND external_user_id = p_external_user_id;
+
+    -- забаненному подписки не удаляем (исключение — users_update_username)
+    IF v_user_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_user_id) THEN
+        RAISE EXCEPTION 'notify_subscription_delete: пользователь (user_id=%) заблокирован', v_user_id;
+    END IF;
 
     SELECT item_id INTO v_item_id
     FROM items
@@ -884,7 +901,8 @@ $$;
 
 -- users_update_username(p_service_id, p_external_user_id, p_username) — обновить
 -- имя пользователя; p_username может быть NULL (это нормально). Пользователь не
--- найден — no-op.
+-- найден — no-op. Забаненному обновление РАЗРЕШЕНО (исключение из ограничения
+-- на действия забаненных пользователей).
 CREATE OR REPLACE FUNCTION users_update_username(
     p_service_id       INTEGER,
     p_external_user_id BIGINT,
@@ -901,7 +919,8 @@ $$;
 
 -- users_update_language(p_service_id, p_external_user_id, p_language_code) —
 -- обновить language_id пользователя по коду языка. Код не найден в languages —
--- ошибка. Пользователь не найден — no-op.
+-- ошибка. Пользователь не найден — no-op. Пользователь в blacklist — ошибка:
+-- забаненному смена языка запрещена (исключение — users_update_username).
 CREATE OR REPLACE FUNCTION users_update_language(
     p_service_id       INTEGER,
     p_external_user_id BIGINT,
@@ -912,7 +931,19 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     v_language_id SMALLINT;
+    v_user_id     INTEGER;
 BEGIN
+    SELECT user_id INTO v_user_id
+    FROM users
+    WHERE service_id = p_service_id
+      AND external_user_id = p_external_user_id;
+
+    -- забаненному язык не меняем (исключение — users_update_username)
+    IF v_user_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_user_id) THEN
+        RAISE EXCEPTION 'users_update_language: пользователь (user_id=%) заблокирован', v_user_id;
+    END IF;
+
     SELECT language_id INTO v_language_id
     FROM languages
     WHERE language_code = p_language_code;
