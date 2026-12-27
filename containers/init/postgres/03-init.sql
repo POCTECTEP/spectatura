@@ -9,9 +9,11 @@
 --   * *_register идемпотентны: при дубликате — no-op без ошибки (ON CONFLICT DO NOTHING);
 --   * update/delete для отсутствующих строк — no-op (0 строк), без ошибки;
 --     исключения из этого правила помечены в комментариях к каждой функции;
---   * функции blacklist проверяют роль оператора: role_id оператора (banned_by)
---     должен быть строго выше role_id цели (user_id); оператором может быть
---     любой подходящий по роли пользователь, а не только автор прошлой блокировки;
+--   * функции blacklist проверяют оператора: его роль должна иметь
+--     role_can_manage_bans = true, role_id оператора должен быть строго выше
+--     role_id цели (user_id), и сам оператор не должен состоять в blacklist;
+--     оператором может быть любой подходящий по роли пользователь, а не только
+--     автор прошлой блокировки;
 --   * действия от имени пользователя-субъекта запрещены забаненным — ошибка:
 --     notify_subscription_register, notify_subscription_delete,
 --     users_update_language. Исключение — users_update_username: им забаненного
@@ -25,7 +27,8 @@
 -- ============================================================================
 
 -- ban(p_user_id, p_banned_by, p_ban_reason) — добавить запись в blacklist.
--- Роль оператора (p_banned_by) должна быть строго выше роли цели (p_user_id).
+-- Оператор (p_banned_by) должен: не состоять в blacklist, иметь роль с
+-- role_can_manage_bans = true и role_id строго выше роли цели (p_user_id).
 -- Если цель уже в blacklist — no-op: дубликат не создаётся, причина не меняется.
 CREATE OR REPLACE FUNCTION ban(
     p_user_id    INTEGER,
@@ -36,12 +39,15 @@ RETURNS VOID
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_operator_role SMALLINT;
-    v_target_role   SMALLINT;
+    v_operator_role    SMALLINT;
+    v_operator_can_ban BOOLEAN;
+    v_target_role      SMALLINT;
 BEGIN
-    SELECT role_id INTO v_operator_role
-    FROM users
-    WHERE user_id = p_banned_by;
+    SELECT u.role_id, r.role_can_manage_bans
+      INTO v_operator_role, v_operator_can_ban
+    FROM users u
+    JOIN roles r ON r.role_id = u.role_id
+    WHERE u.user_id = p_banned_by;
     IF v_operator_role IS NULL THEN
         RAISE EXCEPTION 'ban: оператор (user_id=%) не найден', p_banned_by;
     END IF;
@@ -58,6 +64,16 @@ BEGIN
             v_operator_role, v_target_role;
     END IF;
 
+    -- оператор не может проводить операции, если сам заблокирован
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
+        RAISE EXCEPTION 'ban: оператор (user_id=%) заблокирован', p_banned_by;
+    END IF;
+
+    IF NOT v_operator_can_ban THEN
+        RAISE EXCEPTION 'ban: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+            v_operator_role;
+    END IF;
+
     INSERT INTO blacklist (user_id, banned_by, ban_reason)
     VALUES (p_user_id, p_banned_by, p_ban_reason)
     ON CONFLICT (user_id) DO NOTHING; -- уже забанен -> no-op
@@ -65,8 +81,8 @@ END;
 $$;
 
 -- blacklist_update_reason(p_user_id, p_banned_by, p_ban_reason) — обновить
--- причину блокировки. Проверка ролей — как в ban(). Если цели нет в blacklist —
--- no-op (запись не создаётся).
+-- причину блокировки. Проверки оператора — как в ban(). Если цели нет в
+-- blacklist — no-op (запись не создаётся).
 CREATE OR REPLACE FUNCTION blacklist_update_reason(
     p_user_id    INTEGER,
     p_banned_by  INTEGER,
@@ -76,12 +92,15 @@ RETURNS VOID
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_operator_role SMALLINT;
-    v_target_role   SMALLINT;
+    v_operator_role    SMALLINT;
+    v_operator_can_ban BOOLEAN;
+    v_target_role      SMALLINT;
 BEGIN
-    SELECT role_id INTO v_operator_role
-    FROM users
-    WHERE user_id = p_banned_by;
+    SELECT u.role_id, r.role_can_manage_bans
+      INTO v_operator_role, v_operator_can_ban
+    FROM users u
+    JOIN roles r ON r.role_id = u.role_id
+    WHERE u.user_id = p_banned_by;
     IF v_operator_role IS NULL THEN
         RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) не найден', p_banned_by;
     END IF;
@@ -98,6 +117,16 @@ BEGIN
             v_operator_role, v_target_role;
     END IF;
 
+    -- оператор не может проводить операции, если сам заблокирован
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
+        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) заблокирован', p_banned_by;
+    END IF;
+
+    IF NOT v_operator_can_ban THEN
+        RAISE EXCEPTION 'blacklist_update_reason: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+            v_operator_role;
+    END IF;
+
     UPDATE blacklist
     SET ban_reason = p_ban_reason
     WHERE user_id = p_user_id; -- нет записи -> no-op
@@ -105,8 +134,9 @@ END;
 $$;
 
 -- unban(p_user_id, p_banned_by) — удалить запись из blacklist.
--- Проверка ролей — как в ban(): оператор не обязан быть автором блокировки,
--- достаточно role_id выше роли цели. Если цели нет в blacklist — no-op.
+-- Проверки оператора — как в ban(): он не обязан быть автором блокировки,
+-- достаточно роли с role_can_manage_bans = true и role_id выше роли цели.
+-- Если цели нет в blacklist — no-op.
 CREATE OR REPLACE FUNCTION unban(
     p_user_id   INTEGER,
     p_banned_by INTEGER
@@ -115,12 +145,15 @@ RETURNS VOID
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_operator_role SMALLINT;
-    v_target_role   SMALLINT;
+    v_operator_role    SMALLINT;
+    v_operator_can_ban BOOLEAN;
+    v_target_role      SMALLINT;
 BEGIN
-    SELECT role_id INTO v_operator_role
-    FROM users
-    WHERE user_id = p_banned_by;
+    SELECT u.role_id, r.role_can_manage_bans
+      INTO v_operator_role, v_operator_can_ban
+    FROM users u
+    JOIN roles r ON r.role_id = u.role_id
+    WHERE u.user_id = p_banned_by;
     IF v_operator_role IS NULL THEN
         RAISE EXCEPTION 'unban: оператор (user_id=%) не найден', p_banned_by;
     END IF;
@@ -135,6 +168,16 @@ BEGIN
     IF v_operator_role <= v_target_role THEN
         RAISE EXCEPTION 'unban: недостаточно прав — роль оператора (%) не выше роли цели (%)',
             v_operator_role, v_target_role;
+    END IF;
+
+    -- оператор не может проводить операции, если сам заблокирован
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
+        RAISE EXCEPTION 'unban: оператор (user_id=%) заблокирован', p_banned_by;
+    END IF;
+
+    IF NOT v_operator_can_ban THEN
+        RAISE EXCEPTION 'unban: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+            v_operator_role;
     END IF;
 
     DELETE FROM blacklist
