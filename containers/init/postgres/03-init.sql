@@ -9,9 +9,10 @@
 --   * *_register идемпотентны: при дубликате — no-op без ошибки (ON CONFLICT DO NOTHING);
 --   * update/delete для отсутствующих строк — no-op (0 строк), без ошибки;
 --     исключения из этого правила помечены в комментариях к каждой функции;
---   * функции blacklist проверяют оператора: его роль должна иметь
---     role_can_manage_bans = true, role_id оператора должен быть строго выше
---     role_id цели (user_id), и сам оператор не должен состоять в blacklist;
+--   * функции blacklist проверяют оператора: он не должен состоять в blacklist
+--     (эта проверка идёт раньше ролевых — забаненный оператор всегда получает
+--     сообщение о блокировке), его роль должна иметь role_can_manage_bans =
+--     true, а role_id оператора — строго выше role_id цели (user_id);
 --     оператором может быть любой подходящий по роли пользователь, а не только
 --     автор прошлой блокировки;
 --   * действия от имени пользователя-субъекта запрещены забаненным — ошибка:
@@ -52,6 +53,12 @@ BEGIN
         RAISE EXCEPTION 'ban: оператор (user_id=%) не найден', p_banned_by;
     END IF;
 
+    -- забаненный оператор не может проводить операций; проверка бана
+    -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
+        RAISE EXCEPTION 'ban: оператор (user_id=%) заблокирован', p_banned_by;
+    END IF;
+
     SELECT role_id INTO v_target_role
     FROM users
     WHERE user_id = p_user_id;
@@ -62,11 +69,6 @@ BEGIN
     IF v_operator_role <= v_target_role THEN
         RAISE EXCEPTION 'ban: недостаточно прав — роль оператора (%) не выше роли цели (%)',
             v_operator_role, v_target_role;
-    END IF;
-
-    -- оператор не может проводить операции, если сам заблокирован
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
-        RAISE EXCEPTION 'ban: оператор (user_id=%) заблокирован', p_banned_by;
     END IF;
 
     IF NOT v_operator_can_ban THEN
@@ -105,6 +107,12 @@ BEGIN
         RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) не найден', p_banned_by;
     END IF;
 
+    -- забаненный оператор не может проводить операций; проверка бана
+    -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
+        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) заблокирован', p_banned_by;
+    END IF;
+
     SELECT role_id INTO v_target_role
     FROM users
     WHERE user_id = p_user_id;
@@ -115,11 +123,6 @@ BEGIN
     IF v_operator_role <= v_target_role THEN
         RAISE EXCEPTION 'blacklist_update_reason: недостаточно прав — роль оператора (%) не выше роли цели (%)',
             v_operator_role, v_target_role;
-    END IF;
-
-    -- оператор не может проводить операции, если сам заблокирован
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
-        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) заблокирован', p_banned_by;
     END IF;
 
     IF NOT v_operator_can_ban THEN
@@ -158,6 +161,12 @@ BEGIN
         RAISE EXCEPTION 'unban: оператор (user_id=%) не найден', p_banned_by;
     END IF;
 
+    -- забаненный оператор не может проводить операций; проверка бана
+    -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
+        RAISE EXCEPTION 'unban: оператор (user_id=%) заблокирован', p_banned_by;
+    END IF;
+
     SELECT role_id INTO v_target_role
     FROM users
     WHERE user_id = p_user_id;
@@ -168,11 +177,6 @@ BEGIN
     IF v_operator_role <= v_target_role THEN
         RAISE EXCEPTION 'unban: недостаточно прав — роль оператора (%) не выше роли цели (%)',
             v_operator_role, v_target_role;
-    END IF;
-
-    -- оператор не может проводить операции, если сам заблокирован
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
-        RAISE EXCEPTION 'unban: оператор (user_id=%) заблокирован', p_banned_by;
     END IF;
 
     IF NOT v_operator_can_ban THEN
