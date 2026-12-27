@@ -15,9 +15,6 @@
 --   * ошибки RAISE EXCEPTION начинаются с имени функции и текста на русском;
 --   * ограничения CHECK/UNIQUE/FK схемы не обходятся — их ошибки propagates как есть.
 --
--- Имена двух функций сохранены как в ТЗ, несмотря на несогласованность с соседями:
---   * language_simple_register (единственное число, у остальных languages_*);
---   * tariff_update_name (единственное число, у остальных tariffs_*).
 
 -- ============================================================================
 -- blacklist
@@ -488,10 +485,9 @@ AS $$
     ON CONFLICT (language_code) DO NOTHING;
 $$;
 
--- language_simple_register(p_language_code) — добавить язык без перевода
+-- languages_simple_register(p_language_code) — добавить язык без перевода
 -- (translation NULL — для последующего ручного перевода). Дубликат кода — no-op.
--- Имя как в ТЗ (единственное число), хотя соседние функции — languages_*.
-CREATE OR REPLACE FUNCTION language_simple_register(p_language_code TEXT)
+CREATE OR REPLACE FUNCTION languages_simple_register(p_language_code TEXT)
 RETURNS VOID
 LANGUAGE sql
 AS $$
@@ -802,10 +798,9 @@ AS $$
     WHERE tariff_id = p_tariff_id;
 $$;
 
--- tariff_update_name(p_tariff_id, p_tariff_name) — переименовать тариф.
+-- tariffs_update_name(p_tariff_id, p_tariff_name) — переименовать тариф.
 -- Нет тарифа — no-op. Занятое имя — ошибка UNIQUE (propagates).
--- Имя как в ТЗ (единственное число), хотя соседние функции — tariffs_*.
-CREATE OR REPLACE FUNCTION tariff_update_name(p_tariff_id INTEGER, p_tariff_name TEXT)
+CREATE OR REPLACE FUNCTION tariffs_update_name(p_tariff_id INTEGER, p_tariff_name TEXT)
 RETURNS VOID
 LANGUAGE sql
 AS $$
