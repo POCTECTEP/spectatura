@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS tracking_targets (
     tracking_target_id SMALLSERIAL PRIMARY KEY,
     tracking_target_name TEXT UNIQUE NOT NULL
 );
-INSERT INTO tracking_targets (tracking_target_id, tracking_target_name) VALUES (1, 'Monitor'), (2, 'For_sale'), (3, 'For_purchase') ON CONFLICT DO NOTHING;
+INSERT INTO tracking_targets (tracking_target_id, tracking_target_name) VALUES (1, 'Monitor'), (2, 'Sale'), (3, 'Purchase') ON CONFLICT DO NOTHING;
 SELECT setval(pg_get_serial_sequence('tracking_targets', 'tracking_target_id'), (SELECT MAX(tracking_target_id) FROM tracking_targets));
 
 -- 6. items (RESTRICT вместо CASCADE)
