@@ -569,6 +569,23 @@ AS $$
     WHERE language_id = p_language_id;
 $$;
 
+-- languages_get_available() -> TEXT[] — массив кодов всех языков, у которых
+-- перевод задан (language_translation IS NOT NULL). Языки без перевода
+-- (например, добавленные через languages_simple_register) в список не попадают.
+-- Порядок — по language_code. Нет подходящих языков — пустой массив.
+CREATE OR REPLACE FUNCTION languages_get_available()
+RETURNS TEXT[]
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT ARRAY(
+        SELECT language_code
+        FROM languages
+        WHERE language_translation IS NOT NULL
+        ORDER BY language_code
+    );
+$$;
+
 -- ============================================================================
 -- notify_subscriptions
 -- ============================================================================

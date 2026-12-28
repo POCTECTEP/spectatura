@@ -94,6 +94,8 @@ DECLARE
     v_kk_id   SMALLINT;
     v_tr      JSONB;
     v_lang_id SMALLINT;
+    v_avail    TEXT[];
+    v_expected TEXT[];
 BEGIN
     -- 2.1 регистрация языка с переводом
     PERFORM languages_register('ru', '{"switch": "Язык переключён на русский"}'::jsonb);
@@ -167,6 +169,27 @@ BEGIN
     -- 2.10 users_update_language для несуществующего пользователя -> no-op
     PERFORM users_update_language(1, 99999999, 'ru');
     RAISE NOTICE 'PASS 2.10: users_update_language для несуществующего пользователя -> no-op';
+
+    -- 2.11 languages_get_available: массив кодов языков с переводом
+    -- (фикстуры удаляются до и после, чтобы тест был устойчив к перезапуску)
+    DELETE FROM languages WHERE language_code IN ('tst_yes', 'tst_no');
+    PERFORM languages_simple_register('tst_no');                            -- без перевода
+    PERFORM languages_register('tst_yes', '{"switch": "тест"}'::jsonb);     -- с переводом
+    SELECT languages_get_available() INTO v_avail;
+    SELECT COALESCE(array_agg(language_code ORDER BY language_code), ARRAY[]::TEXT[])
+      INTO v_expected
+    FROM languages WHERE language_translation IS NOT NULL;
+    IF v_avail IS DISTINCT FROM v_expected THEN
+        RAISE EXCEPTION 'FAIL 2.11: результат % не совпал с эталоном %', v_avail, v_expected;
+    END IF;
+    IF NOT ('tst_yes' = ANY (v_avail)) THEN
+        RAISE EXCEPTION 'FAIL 2.11: язык с переводом не попал в массив %', v_avail;
+    END IF;
+    IF 'tst_no' = ANY (v_avail) THEN
+        RAISE EXCEPTION 'FAIL 2.11: язык без перевода попал в массив %', v_avail;
+    END IF;
+    DELETE FROM languages WHERE language_code IN ('tst_yes', 'tst_no');
+    RAISE NOTICE 'PASS 2.11: languages_get_available (состав и порядок как у эталона, языки без перевода исключены)';
 END $$;
 
 -- =====================================================================
@@ -1208,7 +1231,7 @@ BEGIN
 END $$;
 
 -- =====================================================================
--- FINAL: все 37 функций на месте
+-- FINAL: все 38 функций на месте
 -- =====================================================================
 \echo '=== FINAL ==='
 DO $$
@@ -1223,7 +1246,7 @@ BEGIN
         'games_register','games_delete','games_update_name',
         'items_register','items_simple_register','items_delete','items_update_stats',
         'items_update_hist_min','items_update_hist_max','items_identify_external',
-        'languages_register','languages_simple_register','languages_update_translation','languages_delete',
+        'languages_register','languages_simple_register','languages_update_translation','languages_delete','languages_get_available',
         'notify_subscriptions_register','notify_subscriptions_delete',
         'roles_register','roles_delete',
         'services_register','services_delete',
@@ -1232,7 +1255,7 @@ BEGIN
         'tracking_targets_register','tracking_targets_update_name','tracking_targets_delete',
         'users_register','users_update_username','users_update_language'
       );
-    IF n <> 37 THEN RAISE EXCEPTION 'FAIL: найдено % функций, ожидалось 37', n; END IF;
-    RAISE NOTICE '=== ALL TESTS PASSED: 37 функций на месте ===';
+    IF n <> 38 THEN RAISE EXCEPTION 'FAIL: найдено % функций, ожидалось 38', n; END IF;
+    RAISE NOTICE '=== ALL TESTS PASSED: 38 функций на месте ===';
 END $$;
 \echo 'DONE'
