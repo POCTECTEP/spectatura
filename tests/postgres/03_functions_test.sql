@@ -596,7 +596,7 @@ BEGIN
     UPDATE users SET tariff_id = v_tariff WHERE user_id IN (v_u1, v_u2);
 
     -- 6.1 новая подписка -> возвращает NULL
-    v_result := notify_subscription_register(1, 8000001, 1, 900020, 2, 100.00);
+    v_result := notify_subscriptions_register(1, 8000001, 1, 900020, 2, 100.00);
     IF v_result IS NOT NULL THEN RAISE EXCEPTION 'FAIL 6.1: при новой вставке возврат %', v_result; END IF;
     SELECT tracking_target_id, preferred_price INTO v_target, v_price
     FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iA;
@@ -606,7 +606,7 @@ BEGIN
     RAISE NOTICE 'PASS 6.1: новая подписка -> возврат NULL, запись создана';
 
     -- 6.2 перезапись -> возвращает item_name, поля обновлены, строка одна
-    v_result := notify_subscription_register(1, 8000001, 1, 900020, 3, 200.00);
+    v_result := notify_subscriptions_register(1, 8000001, 1, 900020, 3, 200.00);
     IF v_result <> 'Item A' THEN RAISE EXCEPTION 'FAIL 6.2: возврат %', v_result; END IF;
     SELECT tracking_target_id, preferred_price INTO v_target, v_price
     FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iA;
@@ -618,7 +618,7 @@ BEGIN
     RAISE NOTICE 'PASS 6.2: перезапись подписки -> возврат item_name, UPDATE без дубликата';
 
     -- 6.3 Monitor (target=1): цена принудительно NULL даже если передана
-    v_result := notify_subscription_register(1, 8000001, 1, 900021, 1, 999.99);
+    v_result := notify_subscriptions_register(1, 8000001, 1, 900021, 1, 999.99);
     IF v_result IS NOT NULL THEN RAISE EXCEPTION 'FAIL 6.3'; END IF;
     SELECT preferred_price INTO v_price FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iB;
     IF v_price IS NOT NULL THEN
@@ -627,7 +627,7 @@ BEGIN
     RAISE NOTICE 'PASS 6.3: Monitor (target=1) -> preferred_price принудительно NULL';
 
     -- 6.4 перезапись Monitor -> всё ещё NULL, возвращается имя
-    v_result := notify_subscription_register(1, 8000001, 1, 900021, 1, 555.00);
+    v_result := notify_subscriptions_register(1, 8000001, 1, 900021, 1, 555.00);
     IF v_result <> 'Item B' THEN RAISE EXCEPTION 'FAIL 6.4: %', v_result; END IF;
     SELECT preferred_price INTO v_price FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iB;
     IF v_price IS NOT NULL THEN RAISE EXCEPTION 'FAIL 6.4: цена не NULL: %', v_price; END IF;
@@ -635,7 +635,7 @@ BEGIN
 
     -- 6.5 Sale (2) без цены -> ошибка
     BEGIN
-        PERFORM notify_subscription_register(1, 8000001, 1, 900022, 2, NULL);
+        PERFORM notify_subscriptions_register(1, 8000001, 1, 900022, 2, NULL);
         RAISE EXCEPTION 'FAIL 6.5';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -647,7 +647,7 @@ BEGIN
 
     -- 6.6 Purchase (3) без цены -> ошибка
     BEGIN
-        PERFORM notify_subscription_register(1, 8000001, 1, 900022, 3, NULL);
+        PERFORM notify_subscriptions_register(1, 8000001, 1, 900022, 3, NULL);
         RAISE EXCEPTION 'FAIL 6.6';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -656,7 +656,7 @@ BEGIN
 
     -- 6.7 несуществующий пользователь -> ошибка
     BEGIN
-        PERFORM notify_subscription_register(1, 99999999, 1, 900020, 2, 10.00);
+        PERFORM notify_subscriptions_register(1, 99999999, 1, 900020, 2, 10.00);
         RAISE EXCEPTION 'FAIL 6.7';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -665,7 +665,7 @@ BEGIN
 
     -- 6.8 несуществующий предмет -> ошибка
     BEGIN
-        PERFORM notify_subscription_register(1, 8000001, 1, 888888, 2, 10.00);
+        PERFORM notify_subscriptions_register(1, 8000001, 1, 888888, 2, 10.00);
         RAISE EXCEPTION 'FAIL 6.8';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -674,7 +674,7 @@ BEGIN
 
     -- 6.9 лимит тарифа (2): новая подпись вытесняет самую старую
     -- сейчас у v_u1 две подписки: 900020 (старшая), 900021
-    v_result := notify_subscription_register(1, 8000001, 1, 900022, 2, 50.00);
+    v_result := notify_subscriptions_register(1, 8000001, 1, 900022, 2, 50.00);
     IF v_result IS NOT NULL THEN RAISE EXCEPTION 'FAIL 6.9'; END IF;
     IF EXISTS (SELECT 1 FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iA) THEN
         RAISE EXCEPTION 'FAIL 6.9: старая подписка не удалена';
@@ -690,38 +690,38 @@ BEGIN
     RAISE NOTICE 'PASS 6.9: лимит тарифа -> новая запись вытесняет самую старую';
 
     -- 6.10 перезапись на пределе лимита НЕ вытесняет
-    v_result := notify_subscription_register(1, 8000001, 1, 900021, 3, 77.00);
+    v_result := notify_subscriptions_register(1, 8000001, 1, 900021, 3, 77.00);
     IF v_result <> 'Item B' THEN RAISE EXCEPTION 'FAIL 6.10: %', v_result; END IF;
     SELECT count(*) INTO v_cnt FROM notify_subscriptions WHERE user_id = v_u1;
     IF v_cnt <> 2 THEN RAISE EXCEPTION 'FAIL 6.10: вытеснение при перезаписи, подписок %', v_cnt; END IF;
     RAISE NOTICE 'PASS 6.10: перезапись на пределе лимита НЕ вытесняет';
 
     -- 6.11 перезапись предмета без имени -> возвращает NULL (имя NULL), без ошибки
-    v_result := notify_subscription_register(1, 8000002, 1, 900030, 2, 10.00);
+    v_result := notify_subscriptions_register(1, 8000002, 1, 900030, 2, 10.00);
     IF v_result IS NOT NULL THEN RAISE EXCEPTION 'FAIL 6.11a'; END IF;
-    v_result := notify_subscription_register(1, 8000002, 1, 900030, 3, 20.00);
+    v_result := notify_subscriptions_register(1, 8000002, 1, 900030, 3, 20.00);
     IF v_result IS NOT NULL THEN
         RAISE EXCEPTION 'FAIL 6.11b: у предмета без имени возврат должен быть NULL, получен %', v_result;
     END IF;
     RAISE NOTICE 'PASS 6.11: перезапись предмета без имени -> возврат NULL, без ошибки';
 
     -- 6.12 удаление подписки
-    PERFORM notify_subscription_delete(1, 8000001, 1, 900022);
+    PERFORM notify_subscriptions_delete(1, 8000001, 1, 900022);
     IF EXISTS (SELECT 1 FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iC) THEN
         RAISE EXCEPTION 'FAIL 6.12: подписка не удалена';
     END IF;
-    RAISE NOTICE 'PASS 6.12: notify_subscription_delete удаляет подписку';
+    RAISE NOTICE 'PASS 6.12: notify_subscriptions_delete удаляет подписку';
 
     -- 6.13 удаление при несуществующем пользователе -> no-op
-    PERFORM notify_subscription_delete(1, 99999999, 1, 900021);
+    PERFORM notify_subscriptions_delete(1, 99999999, 1, 900021);
     IF NOT EXISTS (SELECT 1 FROM notify_subscriptions WHERE user_id = v_u1 AND item_id = v_iB) THEN
         RAISE EXCEPTION 'FAIL 6.13: чужая подписка удалена';
     END IF;
-    RAISE NOTICE 'PASS 6.13: notify_subscription_delete с несуществующим пользователем -> no-op';
+    RAISE NOTICE 'PASS 6.13: notify_subscriptions_delete с несуществующим пользователем -> no-op';
 
     -- 6.14 удаление при несуществующем предмете -> no-op
-    PERFORM notify_subscription_delete(1, 8000001, 1, 888888);
-    RAISE NOTICE 'PASS 6.14: notify_subscription_delete с несуществующим предметом -> no-op';
+    PERFORM notify_subscriptions_delete(1, 8000001, 1, 888888);
+    RAISE NOTICE 'PASS 6.14: notify_subscriptions_delete с несуществующим предметом -> no-op';
 END $$;
 
 -- =====================================================================
@@ -962,8 +962,8 @@ BEGIN
     END;
 
     -- 11.4 чистим подписки и удаляем цель
-    PERFORM notify_subscription_delete(1, 8000001, 1, 900021);
-    PERFORM notify_subscription_delete(1, 8000002, 1, 900030);
+    PERFORM notify_subscriptions_delete(1, 8000001, 1, 900021);
+    PERFORM notify_subscriptions_delete(1, 8000002, 1, 900030);
     PERFORM tracking_targets_delete(3);
     IF EXISTS (SELECT 1 FROM tracking_targets WHERE tracking_target_id = 3) THEN
         RAISE EXCEPTION 'FAIL 11.4: цель не удалена';
@@ -1014,7 +1014,7 @@ BEGIN
 
     -- 12.1 register забаненному -> ошибка, подписка НЕ создана
     BEGIN
-        PERFORM notify_subscription_register(1, 8300001, 1, 900020, 2, 50.00);
+        PERFORM notify_subscriptions_register(1, 8300001, 1, 900020, 2, 50.00);
         RAISE EXCEPTION 'FAIL 12.1: ожидалась ошибка';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1030,7 +1030,7 @@ BEGIN
 
     -- 12.3 delete забаненному -> ошибка, подписка НЕ удалена
     BEGIN
-        PERFORM notify_subscription_delete(1, 8300001, 1, 900020);
+        PERFORM notify_subscriptions_delete(1, 8300001, 1, 900020);
         RAISE EXCEPTION 'FAIL 12.3';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1060,7 +1060,7 @@ BEGIN
     RAISE NOTICE 'PASS 12.5: update_username забанному разрешён';
 
     -- 12.6 регрессия: небаненный пользователь оформляет подписку как обычно
-    v_res := notify_subscription_register(1, 8300002, 1, 900020, 2, 50.00);
+    v_res := notify_subscriptions_register(1, 8300002, 1, 900020, 2, 50.00);
     IF v_res IS NOT NULL THEN RAISE EXCEPTION 'FAIL 12.6: %', v_res; END IF;
     SELECT count(*) INTO v_cnt FROM notify_subscriptions WHERE user_id = v_clean AND item_id = v_item;
     IF v_cnt <> 1 THEN RAISE EXCEPTION 'FAIL 12.6b: подписка чистого пользователя не создана'; END IF;
@@ -1068,7 +1068,7 @@ BEGIN
 
     -- 12.7 приоритет проверок: забаненный + несуществующий предмет -> ошибка бана
     BEGIN
-        PERFORM notify_subscription_register(1, 8300001, 1, 888888, 2, 50.00);
+        PERFORM notify_subscriptions_register(1, 8300001, 1, 888888, 2, 50.00);
         RAISE EXCEPTION 'FAIL 12.7';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1224,7 +1224,7 @@ BEGIN
         'items_register','items_simple_register','items_delete','items_update_stats',
         'items_update_hist_min','items_update_hist_max','items_identify_external',
         'languages_register','languages_simple_register','languages_update_translation','languages_delete',
-        'notify_subscription_register','notify_subscription_delete',
+        'notify_subscriptions_register','notify_subscriptions_delete',
         'roles_register','roles_delete',
         'services_register','services_delete',
         'system_data_write','system_data_read','system_data_delete',
