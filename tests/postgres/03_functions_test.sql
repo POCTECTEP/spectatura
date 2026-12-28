@@ -1231,6 +1231,185 @@ BEGIN
 END $$;
 
 -- =====================================================================
+-- SECTION 14: register не сжигает sequence на дубликатах
+-- (фикс холостого роста serial id: INSERT ... WHERE NOT EXISTS перед
+-- вставкой; ON CONFLICT DO NOTHING остаётся страховкой от гонки)
+-- =====================================================================
+\echo '=== SECTION 14: register no sequence burn on duplicates ==='
+DO $$
+DECLARE
+    v_seq_b BIGINT;
+    v_seq_a BIGINT;
+    v_cnt   INTEGER;
+BEGIN
+    -- 14.1 games_register
+    DELETE FROM games WHERE game_name = 'tst_seq';
+    PERFORM games_register('tst_seq');
+    SELECT count(*) INTO v_cnt FROM games WHERE game_name = 'tst_seq';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.1: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM games_game_id_seq;
+    PERFORM games_register('tst_seq');
+    SELECT last_value INTO v_seq_a FROM games_game_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.1: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM games WHERE game_name = 'tst_seq';
+    RAISE NOTICE 'PASS 14.1: games_register — дубликат не сжигает sequence';
+
+    -- 14.2 items_register (пакетный): дубликаты не сжигают sequence
+    DELETE FROM items WHERE game_id = 1 AND external_item_id IN (955001, 955002);
+    PERFORM items_register('[[1, 955001, "Seq A"], [1, 955002, "Seq B"]]'::jsonb);
+    SELECT count(*) INTO v_cnt FROM items WHERE game_id = 1 AND external_item_id IN (955001, 955002);
+    IF v_cnt <> 2 THEN
+        RAISE EXCEPTION 'FAIL 14.2: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM items_item_id_seq;
+    PERFORM items_register('[[1, 955001, "ДРУГОЕ имя"], [1, 955002, "Seq B"]]'::jsonb);
+    SELECT last_value INTO v_seq_a FROM items_item_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.2: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    SELECT count(*) INTO v_cnt FROM items WHERE game_id = 1 AND external_item_id IN (955001, 955002);
+    IF v_cnt <> 2 THEN
+        RAISE EXCEPTION 'FAIL 14.2: дубликат создал лишние строки (строк=%)', v_cnt;
+    END IF;
+    DELETE FROM items WHERE game_id = 1 AND external_item_id IN (955001, 955002);
+    RAISE NOTICE 'PASS 14.2: items_register — дубликаты не сжигают sequence';
+
+    -- 14.3 items_simple_register (пакетный): дубликаты не сжигают sequence
+    DELETE FROM items WHERE game_id = 1 AND external_item_id IN (955003, 955004);
+    PERFORM items_simple_register('[[1, 955003], [1, 955004]]'::jsonb);
+    SELECT count(*) INTO v_cnt FROM items WHERE game_id = 1 AND external_item_id IN (955003, 955004);
+    IF v_cnt <> 2 THEN
+        RAISE EXCEPTION 'FAIL 14.3: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM items_item_id_seq;
+    PERFORM items_simple_register('[[1, 955003], [1, 955004]]'::jsonb);
+    SELECT last_value INTO v_seq_a FROM items_item_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.3: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM items WHERE game_id = 1 AND external_item_id IN (955003, 955004);
+    RAISE NOTICE 'PASS 14.3: items_simple_register — дубликаты не сжигают sequence';
+
+    -- 14.4 languages_register
+    DELETE FROM languages WHERE language_code = 'tst_seq';
+    PERFORM languages_register('tst_seq', '{"switch": "тест"}'::jsonb);
+    SELECT count(*) INTO v_cnt FROM languages WHERE language_code = 'tst_seq';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.4: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM languages_language_id_seq;
+    PERFORM languages_register('tst_seq', '{"switch": "другой"}'::jsonb);
+    SELECT last_value INTO v_seq_a FROM languages_language_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.4: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM languages WHERE language_code = 'tst_seq';
+    RAISE NOTICE 'PASS 14.4: languages_register — дубликат не сжигает sequence';
+
+    -- 14.5 languages_simple_register
+    DELETE FROM languages WHERE language_code = 'tst_seq2';
+    PERFORM languages_simple_register('tst_seq2');
+    SELECT count(*) INTO v_cnt FROM languages WHERE language_code = 'tst_seq2';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.5: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM languages_language_id_seq;
+    PERFORM languages_simple_register('tst_seq2');
+    SELECT last_value INTO v_seq_a FROM languages_language_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.5: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM languages WHERE language_code = 'tst_seq2';
+    RAISE NOTICE 'PASS 14.5: languages_simple_register — дубликат не сжигает sequence';
+
+    -- 14.6 roles_register (дубликат не применяет флаг и не сжигает sequence)
+    DELETE FROM roles WHERE role_name = 'tst_seq';
+    PERFORM roles_register('tst_seq', FALSE);
+    SELECT count(*) INTO v_cnt FROM roles WHERE role_name = 'tst_seq';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.6: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM roles_role_id_seq;
+    PERFORM roles_register('tst_seq', TRUE);
+    SELECT last_value INTO v_seq_a FROM roles_role_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.6: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM roles WHERE role_name = 'tst_seq';
+    RAISE NOTICE 'PASS 14.6: roles_register — дубликат не сжигает sequence';
+
+    -- 14.7 services_register
+    DELETE FROM services WHERE service_name = 'tst_seq';
+    PERFORM services_register('tst_seq');
+    SELECT count(*) INTO v_cnt FROM services WHERE service_name = 'tst_seq';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.7: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM services_service_id_seq;
+    PERFORM services_register('tst_seq');
+    SELECT last_value INTO v_seq_a FROM services_service_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.7: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM services WHERE service_name = 'tst_seq';
+    RAISE NOTICE 'PASS 14.7: services_register — дубликат не сжигает sequence';
+
+    -- 14.8 tariffs_register
+    DELETE FROM tariffs WHERE tariff_name = 'tst_seq';
+    PERFORM tariffs_register('tst_seq', 5, FALSE, FALSE);
+    SELECT count(*) INTO v_cnt FROM tariffs WHERE tariff_name = 'tst_seq';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.8: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM tariffs_tariff_id_seq;
+    PERFORM tariffs_register('tst_seq', 99, TRUE, TRUE);
+    SELECT last_value INTO v_seq_a FROM tariffs_tariff_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.8: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM tariffs WHERE tariff_name = 'tst_seq';
+    RAISE NOTICE 'PASS 14.8: tariffs_register — дубликат не сжигает sequence';
+
+    -- 14.9 tracking_targets_register
+    DELETE FROM tracking_targets WHERE tracking_target_name = 'tst_seq';
+    PERFORM tracking_targets_register('tst_seq');
+    SELECT count(*) INTO v_cnt FROM tracking_targets WHERE tracking_target_name = 'tst_seq';
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.9: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM tracking_targets_tracking_target_id_seq;
+    PERFORM tracking_targets_register('tst_seq');
+    SELECT last_value INTO v_seq_a FROM tracking_targets_tracking_target_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.9: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM tracking_targets WHERE tracking_target_name = 'tst_seq';
+    RAISE NOTICE 'PASS 14.9: tracking_targets_register — дубликат не сжигает sequence';
+
+    -- 14.10 users_register (горячий путь: каждый /start)
+    DELETE FROM users WHERE service_id = 1 AND external_user_id = 9550001;
+    PERFORM users_register(1, 9550001, 'seq_user', 1, 'ru');
+    SELECT count(*) INTO v_cnt FROM users WHERE service_id = 1 AND external_user_id = 9550001;
+    IF v_cnt <> 1 THEN
+        RAISE EXCEPTION 'FAIL 14.10: фикстура не вставлена (строк=%)', v_cnt;
+    END IF;
+    SELECT last_value INTO v_seq_b FROM users_user_id_seq;
+    PERFORM users_register(1, 9550001, 'seq_user_2', 1, 'ru');
+    SELECT last_value INTO v_seq_a FROM users_user_id_seq;
+    IF v_seq_a <> v_seq_b THEN
+        RAISE EXCEPTION 'FAIL 14.10: sequence сгорел на дубликате (% -> %)', v_seq_b, v_seq_a;
+    END IF;
+    DELETE FROM users WHERE service_id = 1 AND external_user_id = 9550001;
+    RAISE NOTICE 'PASS 14.10: users_register — дубликат не сжигает sequence';
+
+    RAISE NOTICE 'SECTION 14: все register не сжигают sequence на дубликатах';
+END $$;
+
+-- =====================================================================
 -- FINAL: все 38 функций на месте
 -- =====================================================================
 \echo '=== FINAL ==='

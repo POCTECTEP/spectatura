@@ -6,7 +6,9 @@
 --   * параметры префиксуются «p_», чтобы не смешиваться с именами колонок;
 --   * пакетные функции принимают JSONB-массивы: '[[game_id, external_item_id, item_name], ...]';
 --     структура каждого элемента проверяется, ошибка содержит номер элемента;
---   * *_register идемпотентны: при дубликате — no-op без ошибки (ON CONFLICT DO NOTHING);
+--   * *_register идемпотентны: при дубликате — no-op без ошибки и без сжигания
+--     sequence (INSERT ... WHERE NOT EXISTS; ON CONFLICT DO NOTHING остаётся
+--     страховкой от гонки);
 --   * update/delete для отсутствующих строк — no-op (0 строк), без ошибки;
 --     исключения из этого правила помечены в комментариях к каждой функции;
 --   * функции blacklist проверяют оператора: он не должен состоять в blacklist
@@ -198,8 +200,10 @@ CREATE OR REPLACE FUNCTION games_register(p_game_name TEXT)
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO games (game_name)
-    VALUES (p_game_name)
+    SELECT p_game_name
+    WHERE NOT EXISTS (SELECT 1 FROM games WHERE game_name = p_game_name)
     ON CONFLICT (game_name) DO NOTHING;
 $$;
 
@@ -256,11 +260,15 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO items (game_id, external_item_id, item_name)
     SELECT (elem->>0)::SMALLINT,
            (elem->>1)::BIGINT,
            elem->>2
     FROM jsonb_array_elements(p_items) AS elem
+    WHERE NOT EXISTS (SELECT 1 FROM items i
+                      WHERE i.game_id = (elem->>0)::SMALLINT
+                        AND i.external_item_id = (elem->>1)::BIGINT)
     ON CONFLICT (game_id, external_item_id) DO NOTHING;
 END;
 $$;
@@ -293,10 +301,14 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO items (game_id, external_item_id)
     SELECT (elem->>0)::SMALLINT,
            (elem->>1)::BIGINT
     FROM jsonb_array_elements(p_items) AS elem
+    WHERE NOT EXISTS (SELECT 1 FROM items i
+                      WHERE i.game_id = (elem->>0)::SMALLINT
+                        AND i.external_item_id = (elem->>1)::BIGINT)
     ON CONFLICT (game_id, external_item_id) DO NOTHING;
 END;
 $$;
@@ -531,8 +543,10 @@ CREATE OR REPLACE FUNCTION languages_register(p_language_code TEXT, p_language_t
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO languages (language_code, language_translation)
-    VALUES (p_language_code, p_language_translation)
+    SELECT p_language_code, p_language_translation
+    WHERE NOT EXISTS (SELECT 1 FROM languages WHERE language_code = p_language_code)
     ON CONFLICT (language_code) DO NOTHING;
 $$;
 
@@ -542,8 +556,10 @@ CREATE OR REPLACE FUNCTION languages_simple_register(p_language_code TEXT)
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO languages (language_code, language_translation)
-    VALUES (p_language_code, NULL)
+    SELECT p_language_code, NULL
+    WHERE NOT EXISTS (SELECT 1 FROM languages WHERE language_code = p_language_code)
     ON CONFLICT (language_code) DO NOTHING;
 $$;
 
@@ -747,8 +763,10 @@ CREATE OR REPLACE FUNCTION roles_register(p_role_name TEXT, p_role_can_manage_ba
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO roles (role_name, role_can_manage_bans)
-    VALUES (p_role_name, p_role_can_manage_bans)
+    SELECT p_role_name, p_role_can_manage_bans
+    WHERE NOT EXISTS (SELECT 1 FROM roles WHERE role_name = p_role_name)
     ON CONFLICT (role_name) DO NOTHING;
 $$;
 
@@ -772,8 +790,10 @@ CREATE OR REPLACE FUNCTION services_register(p_service_name TEXT)
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO services (service_name)
-    VALUES (p_service_name)
+    SELECT p_service_name
+    WHERE NOT EXISTS (SELECT 1 FROM services WHERE service_name = p_service_name)
     ON CONFLICT (service_name) DO NOTHING;
 $$;
 
@@ -844,10 +864,12 @@ CREATE OR REPLACE FUNCTION tariffs_register(
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO tariffs (tariff_name, tariff_tracking_items_limit,
                          tariff_include_user_caching, tariff_include_priority_notification)
-    VALUES (p_tariff_name, p_tariff_tracking_items_limit,
-            p_tariff_include_user_caching, p_tariff_include_priority_notification)
+    SELECT p_tariff_name, p_tariff_tracking_items_limit,
+           p_tariff_include_user_caching, p_tariff_include_priority_notification
+    WHERE NOT EXISTS (SELECT 1 FROM tariffs WHERE tariff_name = p_tariff_name)
     ON CONFLICT (tariff_name) DO NOTHING;
 $$;
 
@@ -911,8 +933,10 @@ CREATE OR REPLACE FUNCTION tracking_targets_register(p_tracking_target_name TEXT
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO tracking_targets (tracking_target_name)
-    VALUES (p_tracking_target_name)
+    SELECT p_tracking_target_name
+    WHERE NOT EXISTS (SELECT 1 FROM tracking_targets WHERE tracking_target_name = p_tracking_target_name)
     ON CONFLICT (tracking_target_name) DO NOTHING;
 $$;
 
@@ -956,10 +980,14 @@ CREATE OR REPLACE FUNCTION users_register(
 RETURNS VOID
 LANGUAGE sql
 AS $$
+    -- дубликат не сжигает sequence; ON CONFLICT — страховка от гонки
     INSERT INTO users (service_id, external_user_id, username, language_id, truth_language)
-    VALUES (p_service_id, p_external_user_id, p_username,
-            COALESCE(p_language_id, 1), -- = users.language_id DEFAULT
-            p_truth_language)
+    SELECT p_service_id, p_external_user_id, p_username,
+           COALESCE(p_language_id, 1), -- = users.language_id DEFAULT
+           p_truth_language
+    WHERE NOT EXISTS (SELECT 1 FROM users
+                      WHERE service_id = p_service_id
+                        AND external_user_id = p_external_user_id)
     ON CONFLICT (service_id, external_user_id) DO NOTHING;
 $$;
 
