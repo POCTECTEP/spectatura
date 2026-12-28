@@ -9,7 +9,7 @@ import (
 type Config struct {
 	TelegramToken string
 	ProxyURL      string
-	APIURL        string // <--- Вот это поле мы добавили
+	APIURL        string
 }
 
 func Load() (*Config, error) {
@@ -27,7 +27,6 @@ func Load() (*Config, error) {
 		proxyURL = fmt.Sprintf("http://%s:%s", proxyHost, proxyPort)
 	}
 
-	// Формируем URL к API-шлюзу (по умолчанию localhost:8080 для локального запуска)
 	apiHost := os.Getenv("API_GATEWAY_HOST")
 	if apiHost == "" {
 		apiHost = "localhost"
