@@ -34,7 +34,7 @@ func Load() (*Config, error) {
 	if err := required("POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_USER", "POSTGRES_NAME"); err != nil {
 		return nil, err
 	}
-	if err := required("CLICKHOUSE_HOST", "CLICKHOUSE_PORT_2", "CLICKHOUSE_USER", "CLICKHOUSE_NAME"); err != nil {
+	if err := required("CLICKHOUSE_HOST", "CLICKHOUSE_PORT_1", "CLICKHOUSE_USER", "CLICKHOUSE_NAME"); err != nil {
 		return nil, err
 	}
 	if err := required("REDIS_HOST", "REDIS_PORT"); err != nil {
@@ -51,7 +51,9 @@ func Load() (*Config, error) {
 		PostgresDSN: fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
 			os.Getenv("POSTGRES_USER"), os.Getenv("POSTGRES_PASSWORD"),
 			os.Getenv("POSTGRES_HOST"), os.Getenv("POSTGRES_PORT"), os.Getenv("POSTGRES_NAME")),
-		ClickHouseAddr:     os.Getenv("CLICKHOUSE_HOST") + ":" + os.Getenv("CLICKHOUSE_PORT_2"),
+		// CLICKHOUSE_PORT_1 — нативный TCP-порт (9000); PORT_2 — HTTP (8123),
+		// см. маппинг портов в docker-compose.yml.
+		ClickHouseAddr:     os.Getenv("CLICKHOUSE_HOST") + ":" + os.Getenv("CLICKHOUSE_PORT_1"),
 		ClickHouseDB:       os.Getenv("CLICKHOUSE_NAME"),
 		ClickHouseUser:     os.Getenv("CLICKHOUSE_USER"),
 		ClickHousePassword: os.Getenv("CLICKHOUSE_PASSWORD"),
