@@ -3,7 +3,7 @@
 #
 # Предусловия:
 #   - Go 1.27+ в PATH
-#   - живые сервисы: docker compose up -d postgres clickhouse redis kafka
+#   - живые сервисы: docker compose up -d postgres clickhouse redis kafka garage
 #     (или любые локальные инстансы — адреса/учётки перекрываются переменными TEST_*)
 #   - .env в корне репозитория (порты и учётки compose) — читается автоматически
 #
@@ -17,7 +17,8 @@
 # Переопределения окружения:
 #   TEST_POSTGRES_DSN, TEST_CLICKHOUSE_ADDR, TEST_CLICKHOUSE_DB,
 #   TEST_CLICKHOUSE_USER, TEST_CLICKHOUSE_PASSWORD, TEST_REDIS_ADDR,
-#   TEST_REDIS_PASSWORD, TEST_KAFKA_BROKERS
+#   TEST_REDIS_PASSWORD, TEST_KAFKA_BROKERS,
+#   TEST_GARAGE_ENDPOINT, TEST_GARAGE_REGION, TEST_GARAGE_ACCESS_KEY, TEST_GARAGE_SECRET_KEY
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -43,6 +44,8 @@ CH_USER_DEF="${CLICKHOUSE_USER:-default}"
 CH_PASS_DEF="${CLICKHOUSE_PASSWORD:-}"
 REDIS_DEF="localhost:${REDIS_PORT:-6379}"
 KAFKA_DEF="${KAFKA_HOST:-localhost}:${KAFKA_PORT:-9092}"
+GARAGE_ENDPOINT_DEF="http://localhost:${GARAGE_PORT:-3900}"
+GARAGE_REGION_DEF="${GARAGE_S3_REGION:-garage}"
 
 export TEST_POSTGRES_DSN="${TEST_POSTGRES_DSN:-$PG_DSN_DEF}"
 export TEST_CLICKHOUSE_ADDR="${TEST_CLICKHOUSE_ADDR:-$CH_ADDR_DEF}"
@@ -52,6 +55,10 @@ export TEST_CLICKHOUSE_PASSWORD="${TEST_CLICKHOUSE_PASSWORD:-$CH_PASS_DEF}"
 export TEST_REDIS_ADDR="${TEST_REDIS_ADDR:-$REDIS_DEF}"
 export TEST_REDIS_PASSWORD="${TEST_REDIS_PASSWORD:-}"
 export TEST_KAFKA_BROKERS="${TEST_KAFKA_BROKERS:-$KAFKA_DEF}"
+export TEST_GARAGE_ENDPOINT="${TEST_GARAGE_ENDPOINT:-$GARAGE_ENDPOINT_DEF}"
+export TEST_GARAGE_REGION="${TEST_GARAGE_REGION:-$GARAGE_REGION_DEF}"
+export TEST_GARAGE_ACCESS_KEY="${TEST_GARAGE_ACCESS_KEY:-$GARAGE_DEFAULT_ACCESS_KEY}"
+export TEST_GARAGE_SECRET_KEY="${TEST_GARAGE_SECRET_KEY:-$GARAGE_DEFAULT_SECRET_KEY}"
 
 # TIPS: если TEST_CLICKHOUSE_DB пуста (нет CLICKHOUSE_NAME в .env) — тесты CH будут пропущены.
 cd shared
