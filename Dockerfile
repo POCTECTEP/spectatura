@@ -1,5 +1,5 @@
 # --- ЭТАП 1: СБОРКА ---
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 RUN apk add --no-cache git make gcc musl-dev
 WORKDIR /app
