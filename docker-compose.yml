@@ -4,6 +4,11 @@ x-common-env: &common-env
   CLICKHOUSE_ADDR: "clickhouse:9000"
   REDIS_ADDR: "redis:6379"
   KAFKA_BROKER: "kafka:29092"
+  GARAGE_HOST: "garage"
+  GARAGE_PORT: "3900"
+  GARAGE_S3_REGION: "${GARAGE_S3_REGION}"
+  GARAGE_DEFAULT_ACCESS_KEY: "${GARAGE_DEFAULT_ACCESS_KEY}"
+  GARAGE_DEFAULT_SECRET_KEY: "${GARAGE_DEFAULT_SECRET_KEY}"
 
 # 2. Ограничение логов для всех сервисов (макс 10МБ * 3 файла = 30МБ)
 x-logging: &default-logging
@@ -151,33 +156,52 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-#  garage:
-#    image: dxflrs/garage:v2.6.0
-#    container_name: garage
-#    restart: unless-stopped
-#    command: /garage server --single-node
-#    volumes:
-#      - ./containers/init/garage/garage.toml:/etc/garage.toml:ro
-#      - ./containers/data/garage/meta:/var/lib/garage/meta
-#      - ./containers/data/garage/data:/var/lib/garage/data
-#    ports:
-#      - "3900:3900"
-#      - "3903:3903"
-#
-#  garage-webui:
-#    image: khairul169/garage-webui:latest
-#    container_name: garage-webui
-#    restart: unless-stopped
-#    depends_on:
-#      - garage
-#    volumes:
-#      - ./containers/init/garage/garage.toml:/etc/garage.toml:ro
-#    ports:
-#      - "3909:3909"
-#    environment:
-#      API_BASE_URL: "http://garage:3903"
-#      S3_ENDPOINT_URL: "http://garage:3900"
-#      ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+  garage:
+    image: dxflrs/garage:v2.6.0
+    container_name: garage
+    restart: unless-stopped
+    # --single-node — автоlayout на один узел;
+    # --default-access-key и --default-bucket — создание ключа и бакета при первом запуске
+    # (идемпотентно; значения из окружения GARAGE_DEFAULT_*)
+    command: /garage server --single-node --default-access-key --default-bucket
+    environment:
+      GARAGE_RPC_SECRET: "${GARAGE_RPC_SECRET}"
+      GARAGE_ADMIN_TOKEN: "${GARAGE_ADMIN_TOKEN}"
+      GARAGE_DEFAULT_ACCESS_KEY: "${GARAGE_DEFAULT_ACCESS_KEY}"
+      GARAGE_DEFAULT_SECRET_KEY: "${GARAGE_DEFAULT_SECRET_KEY}"
+      GARAGE_DEFAULT_BUCKET: "${GARAGE_DEFAULT_BUCKET}"
+    volumes:
+      - ./containers/init/garage/garage.toml:/etc/garage.toml:ro
+      - ./containers/data/garage/meta:/var/lib/garage/meta
+      - ./containers/data/garage/data:/var/lib/garage/data
+    ports:
+      - "${GARAGE_PORT}:3900"
+      - "3903:3903"
+    networks:
+      - backend
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "/garage", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  garage-webui:
+    image: khairul169/garage-webui:latest
+    container_name: garage-webui
+    restart: unless-stopped
+    depends_on:
+      - garage
+    ports:
+      - "${GARAGE_WEBUI_PORT}:3909"
+    environment:
+      API_BASE_URL: "http://garage:3903"
+      S3_ENDPOINT_URL: "http://garage:3900"
+      API_ADMIN_KEY: "${GARAGE_ADMIN_TOKEN}"
+      S3_REGION: "${GARAGE_S3_REGION}"
+    networks:
+      - backend
+    logging: *default-logging
 
   # ==========================================
   # МИКРОСЕРВИСЫ
