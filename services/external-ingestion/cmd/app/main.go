@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"log"
 
-	"project/services/external-ingestion/collector"
+	"project/services/external-ingestion/internal/collector"
 	"project/shared/env"
 )
 
