@@ -336,33 +336,33 @@ func TestRedisClient(t *testing.T) {
 	}
 
 	const key = "zz:integration:demo"
-	if _, err := c.Query(ctx, "SET", key, "42"); err != nil {
+	if _, err := c.Do(ctx, "SET", key, "42"); err != nil {
 		t.Fatalf("SET: %v", err)
 	}
-	v, err := c.Query(ctx, "GET", key)
+	v, err := c.Do(ctx, "GET", key)
 	if err != nil || v != "42" {
 		t.Errorf("GET = %v (%T) err=%v, want 42", v, v, err)
 	}
-	v, err = c.Query(ctx, "INCR", key)
+	v, err = c.Do(ctx, "INCR", key)
 	if err != nil {
 		t.Fatalf("INCR: %v", err)
 	}
 	t.Logf("  INCR -> %v (%T)", v, v)
 
 	// Отсутствующий ключ: redis.Nil маппится в (nil, nil)
-	v, err = c.Query(ctx, "GET", key+":definitely-missing")
+	v, err = c.Do(ctx, "GET", key+":definitely-missing")
 	if err != nil || v != nil {
 		t.Errorf("missing key = %v err=%v, want nil nil", v, err)
 	}
 
-	if _, err := c.Query(ctx, "DEL", key); err != nil {
+	if _, err := c.Do(ctx, "DEL", key); err != nil {
 		t.Fatalf("DEL: %v", err)
 	}
 
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if _, err := c.Query(ctx, "PING"); err == nil {
+	if _, err := c.Do(ctx, "PING"); err == nil {
 		t.Errorf("query after Close: want error, got nil")
 	} else {
 		t.Logf("PASS Close: post-Close query errors: %v", firstLine(err.Error()))

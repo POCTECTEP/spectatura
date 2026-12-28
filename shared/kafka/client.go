@@ -169,7 +169,7 @@ func (c *Client) ListenAndExecute(ctx context.Context, topic, group string, hand
 		GroupID:     group,
 		Topic:       topic,
 		StartOffset: kafka.FirstOffset,
-		MaxBytes:    10e6,
+		MaxBytes:    10_000_000,
 		// MinBytes намеренно не задан (по умолчанию 1): с MinBytes: 10e3 и без
 		// MaxWaitTime консьюмер захлёбывается на разреженных топиках — мелкие
 		// сообщения не доставляются, пока не накопится 10KB.

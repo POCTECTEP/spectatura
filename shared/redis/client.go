@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,14 +30,12 @@ func NewClient(ctx context.Context, addr, password string) (*Client, error) {
 	return &Client{RDB: rdb}, nil
 }
 
-func (c *Client) Query(ctx context.Context, cmd string, args ...any) (any, error) {
-	redisArgs := make([]any, 0, len(args)+1)
-	redisArgs = append(redisArgs, cmd)
-	redisArgs = append(redisArgs, args...)
+func (c *Client) Do(ctx context.Context, cmd string, args ...any) (any, error) {
+	cmdAndArgs := append([]any{cmd}, args...)
 
-	res, err := c.RDB.Do(ctx, redisArgs...).Result()
+	res, err := c.RDB.Do(ctx, cmdAndArgs...).Result()
 	if err != nil {
-		if err == redis.Nil {
+		if errors.Is(err, redis.Nil) {
 			return nil, nil
 		}
 		return nil, err
