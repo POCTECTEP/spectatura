@@ -197,7 +197,8 @@ services:
     environment:
       API_BASE_URL: "http://garage:3903"
       S3_ENDPOINT_URL: "http://garage:3900"
-      ADMIN_TOKEN: "${GARAGE_ADMIN_TOKEN}"
+      API_ADMIN_KEY: "${GARAGE_ADMIN_TOKEN}"
+      S3_REGION: "${GARAGE_S3_REGION}"
     networks:
       - backend
     logging: *default-logging
