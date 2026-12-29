@@ -52,6 +52,13 @@ const (
 	// пусто при уже лежащих в топике сообщениях.
 	firstReadTimeout = 10 * time.Second
 
+	// drainMaxWait — сколько брокер держит пустой fetch (kafka-go MaxWait,
+	// по умолчанию 10s). Для вычитывания держим маленьким: ctx прерывает
+	// FetchMessage, но не уже идущее чтение с сокета, а Reader.Close ждёт
+	// завершения горутин выборки — с дефолтными 10s вычитывание растягивается
+	// на это время даже когда новых сообщений нет.
+	drainMaxWait = 1 * time.Second
+
 	// sendRetryInterval — пауза между попытками записи, пока брокер создаёт топик.
 	sendRetryInterval = 200 * time.Millisecond
 	// sendMaxRetries — максимум повторов записи при временных ошибках (итого ~3s).
@@ -140,6 +147,7 @@ func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Mess
 		GroupID:     group,
 		Topic:       topic,
 		StartOffset: kafka.FirstOffset,
+		MaxWait:     drainMaxWait,
 	})
 	defer r.Close()
 	return drainMessages(ctx, r.ReadMessage)
@@ -155,6 +163,7 @@ func (c *Client) ReadUnreadWithoutMark(ctx context.Context, topic, group string)
 		GroupID:     group,
 		Topic:       topic,
 		StartOffset: kafka.FirstOffset,
+		MaxWait:     drainMaxWait,
 	})
 	defer r.Close()
 	return drainMessages(ctx, r.FetchMessage)
@@ -168,6 +177,7 @@ func (c *Client) ReadAllWithoutMark(ctx context.Context, topic string) ([]kafka.
 		Brokers:     c.brokers,
 		Topic:       topic,
 		StartOffset: kafka.FirstOffset,
+		MaxWait:     drainMaxWait,
 	})
 	defer r.Close()
 	return drainMessages(ctx, r.FetchMessage)
