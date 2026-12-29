@@ -4,11 +4,14 @@ import "net/http"
 
 func (s *Server) registerPostgres(mux *http.ServeMux) {
 	mux.HandleFunc("POST /users/register", s.handleUsersRegister)
-	mux.HandleFunc("POST /users/ban", s.handleUsersBan)
-	mux.HandleFunc("POST /users/unban", s.handleUsersUnban)
 	mux.HandleFunc("POST /users/update_username", s.handleUsersUpdateUsername)
 	mux.HandleFunc("POST /users/update_language", s.handleUsersUpdateLanguage)
+	mux.HandleFunc("POST /users/update_role_id", s.handleUsersUpdateRoleID)
+	mux.HandleFunc("POST /blacklist/register", s.handleBlacklistRegister)
+	mux.HandleFunc("POST /blacklist/delete", s.handleBlacklistDelete)
 	mux.HandleFunc("POST /blacklist/update_reason", s.handleBlacklistUpdateReason)
+	mux.HandleFunc("POST /blacklist/get_users", s.handleBlacklistGetUsers)
+	mux.HandleFunc("POST /blacklist/get_users_by_service", s.handleBlacklistGetUsersByService)
 	mux.HandleFunc("POST /games/register", s.handleGamesRegister)
 	mux.HandleFunc("POST /games/delete", s.handleGamesDelete)
 	mux.HandleFunc("POST /games/update_name", s.handleGamesUpdateName)
@@ -19,6 +22,7 @@ func (s *Server) registerPostgres(mux *http.ServeMux) {
 	mux.HandleFunc("POST /items/update_hist_min", s.handleItemsUpdateHistMin)
 	mux.HandleFunc("POST /items/update_hist_max", s.handleItemsUpdateHistMax)
 	mux.HandleFunc("POST /items/identify_external", s.handleItemsIdentifyExternal)
+	mux.HandleFunc("POST /items/get_by_name", s.handleItemsGetByName)
 	mux.HandleFunc("POST /languages/register", s.handleLanguagesRegister)
 	mux.HandleFunc("POST /languages/simple_register", s.handleLanguagesSimpleRegister)
 	mux.HandleFunc("POST /languages/update_translation", s.handleLanguagesUpdateTranslation)
@@ -55,28 +59,6 @@ func (s *Server) handleUsersRegister(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleUsersBan(w http.ResponseWriter, r *http.Request) {
-	var req usersBanRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	call(w, func() (any, error) {
-		err := s.pg.Ban(r.Context(), req.UserID, req.BannedBy, req.BanReason)
-		return nil, err
-	})
-}
-
-func (s *Server) handleUsersUnban(w http.ResponseWriter, r *http.Request) {
-	var req usersUnbanRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	call(w, func() (any, error) {
-		err := s.pg.Unban(r.Context(), req.UserID, req.BannedBy)
-		return nil, err
-	})
-}
-
 func (s *Server) handleUsersUpdateUsername(w http.ResponseWriter, r *http.Request) {
 	var req usersUpdateUsernameRequest
 	if !decodeJSON(w, r, &req) {
@@ -99,14 +81,79 @@ func (s *Server) handleUsersUpdateLanguage(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-func (s *Server) handleBlacklistUpdateReason(w http.ResponseWriter, r *http.Request) {
-	var req usersBanRequest
+func (s *Server) handleUsersUpdateRoleID(w http.ResponseWriter, r *http.Request) {
+	var req usersUpdateRoleIDRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	call(w, func() (any, error) {
-		err := s.pg.BlacklistUpdateReason(r.Context(), req.UserID, req.BannedBy, req.BanReason)
+		err := s.pg.UsersUpdateRoleID(r.Context(), req.UserID, req.RoleID)
 		return nil, err
+	})
+}
+
+func (s *Server) handleBlacklistRegister(w http.ResponseWriter, r *http.Request) {
+	var req blacklistRegisterRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	call(w, func() (any, error) {
+		err := s.pg.BlacklistRegister(r.Context(), req.UserID, req.OperatorUserID, req.BanReason)
+		return nil, err
+	})
+}
+
+func (s *Server) handleBlacklistDelete(w http.ResponseWriter, r *http.Request) {
+	var req blacklistDeleteRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	call(w, func() (any, error) {
+		err := s.pg.BlacklistDelete(r.Context(), req.UserID, req.OperatorUserID)
+		return nil, err
+	})
+}
+
+func (s *Server) handleBlacklistUpdateReason(w http.ResponseWriter, r *http.Request) {
+	var req blacklistUpdateReasonRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	call(w, func() (any, error) {
+		err := s.pg.BlacklistUpdateReason(r.Context(), req.UserID, req.OperatorUserID, req.BanReason)
+		return nil, err
+	})
+}
+
+func (s *Server) handleBlacklistGetUsers(w http.ResponseWriter, r *http.Request) {
+	var req blacklistGetUsersRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.OperatorUserID <= 0 {
+		respondJSON(w, http.StatusBadRequest, envelope{Error: "поле operator_user_id обязательно"})
+		return
+	}
+	call(w, func() (any, error) {
+		return s.pg.BlacklistGetUsers(r.Context(), req.OperatorUserID)
+	})
+}
+
+func (s *Server) handleBlacklistGetUsersByService(w http.ResponseWriter, r *http.Request) {
+	var req blacklistGetUsersByServiceRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.OperatorUserID <= 0 {
+		respondJSON(w, http.StatusBadRequest, envelope{Error: "поле operator_user_id обязательно"})
+		return
+	}
+	if req.ServiceID <= 0 {
+		respondJSON(w, http.StatusBadRequest, envelope{Error: "поле service_id обязательно"})
+		return
+	}
+	call(w, func() (any, error) {
+		return s.pg.BlacklistGetUsersByService(r.Context(), req.OperatorUserID, req.ServiceID)
 	})
 }
 
@@ -216,6 +263,16 @@ func (s *Server) handleItemsIdentifyExternal(w http.ResponseWriter, r *http.Requ
 	}
 	call(w, func() (any, error) {
 		return s.pg.ItemsIdentifyExternal(r.Context(), req.Items)
+	})
+}
+
+func (s *Server) handleItemsGetByName(w http.ResponseWriter, r *http.Request) {
+	var req itemsGetByNameRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	call(w, func() (any, error) {
+		return s.pg.ItemsGetByName(r.Context(), req.ItemName)
 	})
 }
 

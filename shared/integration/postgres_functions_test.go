@@ -15,7 +15,7 @@ import (
 )
 
 // TestPostgresFunctions покрывает shared/postgres/functions.go против ЖИВОГО
-// PostgreSQL: все 38 функций минимум один раз плюс семантика возвратов, NULL,
+// PostgreSQL: все 42 функций минимум один раз плюс семантика возвратов, NULL,
 // массивов и исключений. Тесты создают строки с префиксом zz-func и id
 // 99000000x и удаляют их в Cleanup — безопасно для общей базы, но используют
 // настоящие бизнес-таблицы (функции работают только с ними).
@@ -214,6 +214,39 @@ func TestPostgresFunctions(t *testing.T) {
 		if err != nil || len(ids) != 1 || ids[0] != nil {
 			t.Errorf("identify after delete = %v err=%v, want [nil]", ids, err)
 		}
+
+		// ItemsGetByName: мягкий поиск (регистр и кавычки не важны), дубликаты
+		if err := c.ItemsRegister(ctx, [][]any{
+			{1, 990000004, `"Zz-Func" Case`},
+			{1, 990000005, "zz-func case"},
+		}); err != nil {
+			t.Fatalf("ItemsRegister quoted: %v", err)
+		}
+		byName, err := c.ItemsGetByName(ctx, "ZZ-FUNC CASE")
+		if err != nil {
+			t.Fatalf("ItemsGetByName: %v", err)
+		}
+		var nameRows [][]any
+		if err := json.Unmarshal(byName, &nameRows); err != nil {
+			t.Fatalf("unmarshal by name %s: %v", byName, err)
+		}
+		if len(nameRows) != 2 || len(nameRows[0]) != 5 {
+			t.Fatalf("by name = %v, want 2 rows of 5 fields", byName)
+		}
+		item4ID := scalarID(t, `SELECT item_id FROM items WHERE game_id = 1 AND external_item_id = 990000004`)
+		if nameRows[0][0] != float64(item4ID) {
+			t.Errorf("first match = %v, want item_id %d", nameRows[0][0], item4ID)
+		}
+		if nameRows[0][1] != nil || nameRows[0][3] != float64(0) {
+			t.Errorf("row shape = %v, want [id null null 0 0]", nameRows[0])
+		}
+		empty, err := c.ItemsGetByName(ctx, "no such item")
+		if err != nil {
+			t.Fatalf("ItemsGetByName empty: %v", err)
+		}
+		if string(empty) != "[]" {
+			t.Errorf("empty result = %s, want []", empty)
+		}
 	})
 
 	t.Run("users", func(t *testing.T) {
@@ -269,6 +302,27 @@ func TestPostgresFunctions(t *testing.T) {
 		if err := c.UsersUpdateLanguage(ctx, 1, 990000099, "zz-func-ru"); err != nil {
 			t.Errorf("UsersUpdateLanguage missing user = %v, want no-op", err)
 		}
+
+		// UsersUpdateRoleID: обновление роли, no-op и ошибка FK
+		if err := c.UsersRegister(ctx, 1, 990000003, nil, nil, "ru"); err != nil {
+			t.Fatalf("UsersRegister role victim: %v", err)
+		}
+		victimID := scalarID(t,
+			`SELECT user_id FROM users WHERE service_id = 1 AND external_user_id = 990000003`)
+		if err := c.UsersUpdateRoleID(ctx, victimID, 2); err != nil {
+			t.Fatalf("UsersUpdateRoleID: %v", err)
+		}
+		var roleID int64
+		err = c.Pool.QueryRow(ctx, `SELECT role_id FROM users WHERE user_id = $1`, victimID).Scan(&roleID)
+		if err != nil || roleID != 2 {
+			t.Errorf("role_id = %d err=%v, want 2", roleID, err)
+		}
+		if err := c.UsersUpdateRoleID(ctx, 99999999, 2); err != nil {
+			t.Errorf("UsersUpdateRoleID missing user = %v, want no-op", err)
+		}
+		if err := c.UsersUpdateRoleID(ctx, victimID, 999999); err == nil {
+			t.Error("UsersUpdateRoleID unknown role = nil, want FK error")
+		}
 	})
 
 	t.Run("blacklist and subscriptions", func(t *testing.T) {
@@ -287,8 +341,8 @@ func TestPostgresFunctions(t *testing.T) {
 			`SELECT user_id FROM users WHERE service_id = 1 AND external_user_id = 990000002`)
 
 		reason := "zz reason"
-		if err := c.Ban(ctx, user1ID, adminID, &reason); err != nil {
-			t.Fatalf("Ban: %v", err)
+		if err := c.BlacklistRegister(ctx, user1ID, adminID, &reason); err != nil {
+			t.Fatalf("BlacklistRegister: %v", err)
 		}
 		var gotReason string
 		err := c.Pool.QueryRow(ctx, `SELECT ban_reason FROM blacklist WHERE user_id = $1`, user1ID).Scan(&gotReason)
@@ -296,8 +350,8 @@ func TestPostgresFunctions(t *testing.T) {
 			t.Fatalf("ban_reason = %q err=%v, want zz reason", gotReason, err)
 		}
 
-		if err := c.Ban(ctx, adminID, adminID, nil); err == nil || !strings.Contains(err.Error(), "недостаточно прав") {
-			t.Errorf("Ban self = %v, want rights error", err)
+		if err := c.BlacklistRegister(ctx, adminID, adminID, nil); err == nil || !strings.Contains(err.Error(), "недостаточно прав") {
+			t.Errorf("BlacklistRegister self = %v, want rights error", err)
 		}
 
 		_, err = c.NotifySubscriptionsRegister(ctx, 1, 990000001, 1, 990000001, 1, nil)
@@ -326,8 +380,37 @@ func TestPostgresFunctions(t *testing.T) {
 			t.Errorf("ban_reason = %q err=%v, want zz reason2", gotReason, err)
 		}
 
-		if err := c.Unban(ctx, user1ID, adminID); err != nil {
-			t.Fatalf("Unban: %v", err)
+		// blacklist_get_users: группировка по сервисам и проверки оператора
+		// (user1 забанен с причиной zz reason2)
+		bannedUsersByService, err := c.BlacklistGetUsers(ctx, adminID)
+		if err != nil {
+			t.Fatalf("BlacklistGetUsers: %v", err)
+		}
+		var grouped map[string][]int64
+		if err := json.Unmarshal(bannedUsersByService, &grouped); err != nil {
+			t.Fatalf("unmarshal get_users %s: %v", bannedUsersByService, err)
+		}
+		if !slices.Contains(grouped["1"], int64(990000001)) {
+			t.Errorf("get_users service 1 = %v, want contains 990000001", grouped)
+		}
+		if _, err := c.BlacklistGetUsers(ctx, user1ID); err == nil ||
+			!strings.Contains(err.Error(), "заблокирован") {
+			t.Errorf("get_users as banned user = %v, want banned error", err)
+		}
+		bannedIDs, err := c.BlacklistGetUsersByService(ctx, adminID, 1)
+		if err != nil {
+			t.Fatalf("BlacklistGetUsersByService: %v", err)
+		}
+		if !slices.Contains(bannedIDs, int64(990000001)) {
+			t.Errorf("get_users_by_service = %v, want contains 990000001", bannedIDs)
+		}
+		if _, err := c.BlacklistGetUsersByService(ctx, user1ID, 1); err == nil ||
+			!strings.Contains(err.Error(), "заблокирован") {
+			t.Errorf("get_users_by_service as banned user = %v, want banned error", err)
+		}
+
+		if err := c.BlacklistDelete(ctx, user1ID, adminID); err != nil {
+			t.Fatalf("BlacklistDelete: %v", err)
 		}
 		var banned int
 		err = c.Pool.QueryRow(ctx, `SELECT count(*) FROM blacklist WHERE user_id = $1`, user1ID).Scan(&banned)

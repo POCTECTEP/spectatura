@@ -31,6 +31,7 @@ DECLARE
     v_language_id SMALLINT;
     v_username    TEXT;
     v_cnt         INTEGER;
+    v_role        INTEGER;
 BEGIN
     -- 1.1 регистрация с language_id = NULL -> подставляется 1 (DEFAULT)
     PERFORM users_register(1, 5550001, 'alice', NULL, 'ru');
@@ -78,6 +79,27 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
         RAISE NOTICE 'PASS 1.7: users_register с несуществующим language_id -> ошибка FK (%)', SQLERRM;
+    END;
+
+    -- 1.8 users_update_role_id: смена роли
+    PERFORM users_update_role_id(
+        (SELECT user_id FROM users WHERE service_id = 1 AND external_user_id = 5550001), 2);
+    SELECT role_id INTO v_role FROM users WHERE service_id = 1 AND external_user_id = 5550001;
+    IF v_role <> 2 THEN RAISE EXCEPTION 'FAIL 1.8: role_id=%', v_role; END IF;
+    PERFORM users_update_role_id(99999999, 2); -- цель не найдена -> no-op
+    RAISE NOTICE 'PASS 1.8: users_update_role_id (смена роли + no-op)';
+
+    -- 1.9 users_update_role_id с несуществующей ролью -> ошибка FK
+    BEGIN
+        PERFORM users_update_role_id(
+            (SELECT user_id FROM users WHERE service_id = 1 AND external_user_id = 5550001), 999999);
+        RAISE EXCEPTION 'FAIL 1.9: ожидалась ошибка FK';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%foreign key%' THEN
+            RAISE EXCEPTION 'FAIL 1.9: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 1.9: users_update_role_id с несуществующей ролью -> ошибка FK (%)', SQLERRM;
     END;
 
     -- фикстурный пользователь для следующих секций
@@ -252,6 +274,8 @@ DECLARE
     v_name TEXT;
     v_user INTEGER;
     v_cnt INTEGER;
+    v_json JSONB;
+    v_i51 INTEGER;
 BEGIN
     -- 4.1 регистрация с именами (один с NULL именем)
     PERFORM items_register('[[1, 900001, "AK-47 | Redline"], [1, 900002, null]]'::jsonb);
@@ -457,6 +481,49 @@ BEGIN
         RAISE NOTICE 'PASS 4.22b: items_delete с некорректным элементом -> ошибка (%)', SQLERRM;
     END;
     RAISE NOTICE 'PASS 4.22: items_delete (успех + no-op + ошибка)';
+
+    -- 4.23 items_get_by_name: мягкий поиск (регистр и кавычки не важны),
+    -- дубликаты имени — все совпадения, сортировка по item_id
+    PERFORM items_register('[[1, 900050, "\"Origin\" Case"], [1, 900051, "origin case"], [1, 900052, "«Origin» Case"]]'::jsonb);
+    SELECT items_get_by_name('ORIGIN CASE') INTO v_json;
+    IF jsonb_array_length(v_json) <> 3 THEN
+        RAISE EXCEPTION 'FAIL 4.23: ожидалось 3 совпадения: %', v_json;
+    END IF;
+    IF (v_json->0->>0)::INTEGER <> (SELECT item_id FROM items WHERE game_id = 1 AND external_item_id = 900050)
+       OR (v_json->2->>0)::INTEGER <> (SELECT item_id FROM items WHERE game_id = 1 AND external_item_id = 900052) THEN
+        RAISE EXCEPTION 'FAIL 4.23: состав/порядок не те: %', v_json;
+    END IF;
+    RAISE NOTICE 'PASS 4.23: items_get_by_name мягкий поиск (регистр + кавычки), дубликаты имени';
+
+    -- 4.24 items_get_by_name: purchases_count/sales_count — подписки на предмет
+    PERFORM users_register(1, 5550005, 'sub-count', 1, 'ru');
+    SELECT item_id INTO v_i51 FROM items WHERE game_id = 1 AND external_item_id = 900051;
+    INSERT INTO notify_subscriptions (user_id, item_id, tracking_target_id, preferred_price)
+    SELECT user_id, v_i51, 2, 10.00 FROM users WHERE service_id = 1 AND external_user_id = 5550001;
+    INSERT INTO notify_subscriptions (user_id, item_id, tracking_target_id, preferred_price)
+    SELECT user_id, v_i51, 3, 20.00 FROM users WHERE service_id = 1 AND external_user_id = 5550005;
+    SELECT items_get_by_name('"origin" case') INTO v_json;
+    IF (v_json->1->>0)::INTEGER <> v_i51 THEN
+        RAISE EXCEPTION 'FAIL 4.24: вторая строка — не 900051: %', v_json;
+    END IF;
+    IF (v_json->0->>3)::INTEGER <> 0 OR (v_json->0->>4)::INTEGER <> 0 THEN
+        RAISE EXCEPTION 'FAIL 4.24: у 900050 должны быть нулевые counts: %', v_json;
+    END IF;
+    IF (v_json->1->>3)::INTEGER <> 1 OR (v_json->1->>4)::INTEGER <> 1 THEN
+        RAISE EXCEPTION 'FAIL 4.24: у 900051 должны быть counts 1/1: %', v_json;
+    END IF;
+    IF v_json->1->>1 IS NOT NULL OR v_json->1->>2 IS NOT NULL THEN
+        RAISE EXCEPTION 'FAIL 4.24: цены 900051 должны быть null: %', v_json;
+    END IF;
+    DELETE FROM notify_subscriptions WHERE item_id = v_i51;
+    RAISE NOTICE 'PASS 4.24: items_get_by_name считает подписки (purchases_count/sales_count)';
+
+    -- 4.25 items_get_by_name: нет совпадений -> пустой массив
+    SELECT items_get_by_name('no such item') INTO v_json;
+    IF v_json <> '[]'::jsonb THEN
+        RAISE EXCEPTION 'FAIL 4.25: %', v_json;
+    END IF;
+    RAISE NOTICE 'PASS 4.25: items_get_by_name без совпадений -> пустой массив';
 END $$;
 
 -- =====================================================================
@@ -480,62 +547,62 @@ BEGIN
     SELECT user_id INTO v_userB  FROM users WHERE service_id=1 AND external_user_id=7000004;
 
     -- 5.1 бан админом
-    PERFORM ban(v_userA, v_admin1, 'spam');
+    PERFORM blacklist_register(v_userA, v_admin1, 'spam');
     SELECT banned_by, ban_reason INTO v_banned_by, v_reason FROM blacklist WHERE user_id = v_userA;
     IF v_banned_by <> v_admin1 OR v_reason <> 'spam' THEN
         RAISE EXCEPTION 'FAIL 5.1: banned_by=%, reason=%', v_banned_by, v_reason;
     END IF;
-    RAISE NOTICE 'PASS 5.1: ban админом создаёт запись';
+    RAISE NOTICE 'PASS 5.1: blacklist_register админом создаёт запись';
 
     -- 5.2 повторный бан -> no-op (причина не изменилась)
-    PERFORM ban(v_userA, v_admin1, 'spam2');
+    PERFORM blacklist_register(v_userA, v_admin1, 'spam2');
     SELECT ban_reason INTO v_reason FROM blacklist WHERE user_id = v_userA;
     IF v_reason <> 'spam' THEN RAISE EXCEPTION 'FAIL 5.2: причина изменилась -> %', v_reason; END IF;
-    RAISE NOTICE 'PASS 5.2: повторный ban -> no-op (причина не тронута)';
+    RAISE NOTICE 'PASS 5.2: повторный blacklist_register -> no-op (причина не тронута)';
 
     -- 5.3 пользователь пытается забанить другого пользователя (равные роли)
     -- -> ошибка «роль не выше» (оператор не забанен — иначе сработал бы бан-чек)
     BEGIN
-        PERFORM ban(v_userA, v_userB, 'x');
+        PERFORM blacklist_register(v_userA, v_userB, 'x');
         RAISE EXCEPTION 'FAIL 5.3';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
         IF SQLERRM NOT LIKE '%не выше роли%' THEN RAISE EXCEPTION 'FAIL 5.3: %', SQLERRM; END IF;
-        RAISE NOTICE 'PASS 5.3: ban при равных ролях -> ошибка (%)', SQLERRM;
+        RAISE NOTICE 'PASS 5.3: blacklist_register при равных ролях -> ошибка (%)', SQLERRM;
     END;
 
     -- 5.4 пользователь пытается забанить админа -> ошибка
     BEGIN
-        PERFORM ban(v_admin1, v_userA, 'x');
+        PERFORM blacklist_register(v_admin1, v_userA, 'x');
         RAISE EXCEPTION 'FAIL 5.4';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
-        RAISE NOTICE 'PASS 5.4: ban админа обычным пользователем -> ошибка (%)', SQLERRM;
+        RAISE NOTICE 'PASS 5.4: blacklist_register админа обычным пользователем -> ошибка (%)', SQLERRM;
     END;
 
     -- 5.5 админ пытается забанить себя -> ошибка
     BEGIN
-        PERFORM ban(v_admin1, v_admin1, 'x');
+        PERFORM blacklist_register(v_admin1, v_admin1, 'x');
         RAISE EXCEPTION 'FAIL 5.5';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
-        RAISE NOTICE 'PASS 5.5: ban самого себя -> ошибка (%)', SQLERRM;
+        RAISE NOTICE 'PASS 5.5: blacklist_register самого себя -> ошибка (%)', SQLERRM;
     END;
 
     -- 5.6 несуществующий оператор / цель -> ошибка
     BEGIN
-        PERFORM ban(v_userA, 99999999, 'x');
+        PERFORM blacklist_register(v_userA, 99999999, 'x');
         RAISE EXCEPTION 'FAIL 5.6a';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
-        RAISE NOTICE 'PASS 5.6a: ban с несуществующим оператором -> ошибка (%)', SQLERRM;
+        RAISE NOTICE 'PASS 5.6a: blacklist_register с несуществующим оператором -> ошибка (%)', SQLERRM;
     END;
     BEGIN
-        PERFORM ban(99999999, v_admin1, 'x');
+        PERFORM blacklist_register(99999999, v_admin1, 'x');
         RAISE EXCEPTION 'FAIL 5.6b';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
-        RAISE NOTICE 'PASS 5.6b: ban несуществующей цели -> ошибка (%)', SQLERRM;
+        RAISE NOTICE 'PASS 5.6b: blacklist_register несуществующей цели -> ошибка (%)', SQLERRM;
     END;
 
     -- 5.7 смена причины админом
@@ -560,31 +627,131 @@ BEGIN
     RAISE NOTICE 'PASS 5.9: blacklist_update_reason для незабаненного -> no-op';
 
     -- 5.10 разбан ДРУГИМ админом (не автором блокировки)
-    PERFORM unban(v_userA, v_admin2);
+    PERFORM blacklist_delete(v_userA, v_admin2);
     IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_userA) THEN
         RAISE EXCEPTION 'FAIL 5.10: запись не удалена';
     END IF;
-    RAISE NOTICE 'PASS 5.10: unban другим админом (не автором блокировки)';
+    RAISE NOTICE 'PASS 5.10: blacklist_delete другим админом (не автором блокировки)';
 
     -- 5.11 разбан незабаненного -> no-op
-    PERFORM unban(v_userA, v_admin1);
-    RAISE NOTICE 'PASS 5.11: unban незабаненного -> no-op';
+    PERFORM blacklist_delete(v_userA, v_admin1);
+    RAISE NOTICE 'PASS 5.11: blacklist_delete незабаненного -> no-op';
 
     -- 5.12 пользователь пытается разбанить -> ошибка
     BEGIN
-        PERFORM unban(v_userA, v_userA);
+        PERFORM blacklist_delete(v_userA, v_userA);
         RAISE EXCEPTION 'FAIL 5.12';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
-        RAISE NOTICE 'PASS 5.12: unban самим собой -> ошибка (%)', SQLERRM;
+        RAISE NOTICE 'PASS 5.12: blacklist_delete самим собой -> ошибка (%)', SQLERRM;
     END;
 
-    -- 5.13 повторный бан после разбана работает
-    PERFORM ban(v_userA, v_admin1, 'reban');
+    -- 5.13 повторный blacklist_register после blacklist_delete работает
+    PERFORM blacklist_register(v_userA, v_admin1, 'reban');
     IF NOT EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_userA AND ban_reason = 'reban') THEN
         RAISE EXCEPTION 'FAIL 5.13';
     END IF;
-    RAISE NOTICE 'PASS 5.13: повторный бан после разбана работает';
+    RAISE NOTICE 'PASS 5.13: повторный blacklist_register после blacklist_delete работает';
+END $$;
+
+DO $$
+DECLARE
+    v_admin1 INTEGER; v_userA INTEGER; v_userB INTEGER;
+    v_json JSONB; v_barr BIGINT[];
+BEGIN
+    -- состояние после секции 5: userA забанен (5.13), админы и userB свободны
+    SELECT user_id INTO v_admin1 FROM users WHERE service_id = 1 AND external_user_id = 7000001;
+    SELECT user_id INTO v_userA FROM users WHERE service_id = 1 AND external_user_id = 7000003;
+    SELECT user_id INTO v_userB FROM users WHERE service_id = 1 AND external_user_id = 7000004;
+
+    -- 5.14 blacklist_get_users: группировка по сервисам (забанен только userA)
+    SELECT blacklist_get_users(v_admin1) INTO v_json;
+    IF v_json <> '{"1": [7000003]}'::jsonb THEN
+        RAISE EXCEPTION 'FAIL 5.14: %', v_json;
+    END IF;
+    RAISE NOTICE 'PASS 5.14: blacklist_get_users группирует забаненных по сервисам';
+
+    -- 5.15 blacklist_get_users: обычный пользователь -> ошибка прав
+    BEGIN
+        PERFORM blacklist_get_users(v_userB);
+        RAISE EXCEPTION 'FAIL 5.15';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%недостаточно прав%' THEN
+            RAISE EXCEPTION 'FAIL 5.15: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.15: blacklist_get_users обычным пользователем -> ошибка (%)', SQLERRM;
+    END;
+
+    -- 5.16 blacklist_get_users: забаненный оператор -> ошибка блокировки
+    -- (проверка бана приоритетнее ролевой)
+    BEGIN
+        PERFORM blacklist_get_users(v_userA);
+        RAISE EXCEPTION 'FAIL 5.16';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%заблокирован%' THEN
+            RAISE EXCEPTION 'FAIL 5.16: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.16: blacklist_get_users забаненным -> ошибка (%)', SQLERRM;
+    END;
+
+    -- 5.17 blacklist_get_users: несуществующий оператор -> ошибка
+    BEGIN
+        PERFORM blacklist_get_users(99999999);
+        RAISE EXCEPTION 'FAIL 5.17';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%не найден%' THEN
+            RAISE EXCEPTION 'FAIL 5.17: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.17: blacklist_get_users с несуществующим оператором -> ошибка (%)', SQLERRM;
+    END;
+
+    -- 5.18 blacklist_get_users_by_service: список по сервису; сервис без банов -> []
+    SELECT blacklist_get_users_by_service(v_admin1, 1) INTO v_barr;
+    IF v_barr IS DISTINCT FROM ARRAY[7000003]::BIGINT[] THEN
+        RAISE EXCEPTION 'FAIL 5.18: %', v_barr;
+    END IF;
+    SELECT blacklist_get_users_by_service(v_admin1, 2) INTO v_barr;
+    IF v_barr IS NULL OR cardinality(v_barr) <> 0 THEN
+        RAISE EXCEPTION 'FAIL 5.18b: %', v_barr;
+    END IF;
+    RAISE NOTICE 'PASS 5.18: blacklist_get_users_by_service (список + пустой сервис)';
+
+    -- 5.19 blacklist_get_users_by_service: проверки оператора — как в get_users
+    BEGIN
+        PERFORM blacklist_get_users_by_service(v_userB, 1);
+        RAISE EXCEPTION 'FAIL 5.19a';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%недостаточно прав%' THEN
+            RAISE EXCEPTION 'FAIL 5.19a: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.19a: blacklist_get_users_by_service обычным пользователем -> ошибка (%)', SQLERRM;
+    END;
+
+    BEGIN
+        PERFORM blacklist_get_users_by_service(v_userA, 1);
+        RAISE EXCEPTION 'FAIL 5.19b';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%заблокирован%' THEN
+            RAISE EXCEPTION 'FAIL 5.19b: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.19b: blacklist_get_users_by_service забаненным -> ошибка (%)', SQLERRM;
+    END;
+
+    BEGIN
+        PERFORM blacklist_get_users_by_service(99999999, 1);
+        RAISE EXCEPTION 'FAIL 5.19c';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%не найден%' THEN
+            RAISE EXCEPTION 'FAIL 5.19c: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.19c: blacklist_get_users_by_service с несуществующим оператором -> ошибка (%)', SQLERRM;
+    END;
 END $$;
 
 -- =====================================================================
@@ -1033,7 +1200,7 @@ BEGIN
     SELECT item_id INTO v_item FROM items WHERE game_id = 1 AND external_item_id = 900020;
     IF v_item IS NULL THEN RAISE EXCEPTION 'FAIL 12.0: предмет 900020 не найден'; END IF;
 
-    PERFORM ban(v_banned, v_admin, 'test ban');
+    PERFORM blacklist_register(v_banned, v_admin, 'test ban');
 
     -- 12.1 register забаненному -> ошибка, подписка НЕ создана
     BEGIN
@@ -1138,22 +1305,22 @@ BEGIN
     UPDATE users SET role_id = v_id WHERE user_id = v_noban;
 
     -- 13.1 позитивная регрессия: супер-админ (флаг=true, не забанен, высшая роль)
-    PERFORM ban(v_banops, v_super, 'ops test');
+    PERFORM blacklist_register(v_banops, v_super, 'ops test');
     IF NOT EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_banops) THEN
         RAISE EXCEPTION 'FAIL 13.1: ban не создал запись';
     END IF;
-    PERFORM unban(v_banops, v_super);
+    PERFORM blacklist_delete(v_banops, v_super);
     IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = v_banops) THEN
         RAISE EXCEPTION 'FAIL 13.1b: unban не удалил запись';
     END IF;
     RAISE NOTICE 'PASS 13.1: супер-админ банит/разбанивает — регрессия OK';
 
     -- banops снова забанен для проверок 13.5-13.7
-    PERFORM ban(v_banops, v_super, 'ops test');
+    PERFORM blacklist_register(v_banops, v_super, 'ops test');
 
     -- 13.2-13.4 оператор без флага role_can_manage_bans (роль выше цели) -> ошибка
     BEGIN
-        PERFORM ban(v_clean, v_noban, 'x');
+        PERFORM blacklist_register(v_clean, v_noban, 'x');
         RAISE EXCEPTION 'FAIL 13.2';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1163,7 +1330,7 @@ BEGIN
         RAISE NOTICE 'PASS 13.2: ban без role_can_manage_bans -> ошибка (%)', SQLERRM;
     END;
     BEGIN
-        PERFORM unban(v_clean, v_noban);
+        PERFORM blacklist_delete(v_clean, v_noban);
         RAISE EXCEPTION 'FAIL 13.3';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1185,7 +1352,7 @@ BEGIN
 
     -- 13.5-13.7 забаненный оператор (роль выше цели) -> ошибка «заблокирован»
     BEGIN
-        PERFORM ban(v_clean, v_banops, 'x');
+        PERFORM blacklist_register(v_clean, v_banops, 'x');
         RAISE EXCEPTION 'FAIL 13.5';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1195,7 +1362,7 @@ BEGIN
         RAISE NOTICE 'PASS 13.5: ban забаненным оператором -> ошибка (%)', SQLERRM;
     END;
     BEGIN
-        PERFORM unban(v_clean, v_banops);
+        PERFORM blacklist_delete(v_clean, v_banops);
         RAISE EXCEPTION 'FAIL 13.6';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1219,7 +1386,7 @@ BEGIN
     -- (userA забанен, его role_id равна role_id цели -> «заблокирован»,
     -- а не «роль не выше»)
     BEGIN
-        PERFORM ban(v_usera, v_usera, 'x');
+        PERFORM blacklist_register(v_usera, v_usera, 'x');
         RAISE EXCEPTION 'FAIL 13.8';
     EXCEPTION WHEN OTHERS THEN
         IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
@@ -1421,10 +1588,11 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace nn ON nn.oid = p.pronamespace
     WHERE nn.nspname = 'public'
       AND p.proname IN (
-        'ban','blacklist_update_reason','unban',
+        'blacklist_register','blacklist_update_reason','blacklist_delete',
+        'blacklist_get_users','blacklist_get_users_by_service',
         'games_register','games_delete','games_update_name',
         'items_register','items_simple_register','items_delete','items_update_stats',
-        'items_update_hist_min','items_update_hist_max','items_identify_external',
+        'items_update_hist_min','items_update_hist_max','items_identify_external','items_get_by_name',
         'languages_register','languages_simple_register','languages_update_translation','languages_delete','languages_get_available',
         'notify_subscriptions_register','notify_subscriptions_delete',
         'roles_register','roles_delete',
@@ -1432,9 +1600,9 @@ BEGIN
         'system_data_write','system_data_read','system_data_delete',
         'tariffs_register','tariffs_get_tracking_items_limit','tariffs_get_whole_info','tariffs_update_name','tariffs_delete',
         'tracking_targets_register','tracking_targets_update_name','tracking_targets_delete',
-        'users_register','users_update_username','users_update_language'
+        'users_register','users_update_username','users_update_language','users_update_role_id'
       );
-    IF n <> 38 THEN RAISE EXCEPTION 'FAIL: найдено % функций, ожидалось 38', n; END IF;
-    RAISE NOTICE '=== ALL TESTS PASSED: 38 функций на месте ===';
+    IF n <> 42 THEN RAISE EXCEPTION 'FAIL: найдено % функций, ожидалось 42', n; END IF;
+    RAISE NOTICE '=== ALL TESTS PASSED: 42 функций на месте ===';
 END $$;
 \echo 'DONE'
