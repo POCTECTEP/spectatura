@@ -130,6 +130,10 @@ func (s *Server) handleBlacklistGetUsers(w http.ResponseWriter, r *http.Request)
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if req.OperatorUserID <= 0 {
+		respondJSON(w, http.StatusBadRequest, envelope{Error: "поле operator_user_id обязательно"})
+		return
+	}
 	call(w, func() (any, error) {
 		return s.pg.BlacklistGetUsers(r.Context(), req.OperatorUserID)
 	})
@@ -138,6 +142,14 @@ func (s *Server) handleBlacklistGetUsers(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleBlacklistGetUsersByService(w http.ResponseWriter, r *http.Request) {
 	var req blacklistGetUsersByServiceRequest
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.OperatorUserID <= 0 {
+		respondJSON(w, http.StatusBadRequest, envelope{Error: "поле operator_user_id обязательно"})
+		return
+	}
+	if req.ServiceID <= 0 {
+		respondJSON(w, http.StatusBadRequest, envelope{Error: "поле service_id обязательно"})
 		return
 	}
 	call(w, func() (any, error) {
