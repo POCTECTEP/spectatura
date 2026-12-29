@@ -709,15 +709,49 @@ BEGIN
     END;
 
     -- 5.18 blacklist_get_users_by_service: список по сервису; сервис без банов -> []
-    SELECT blacklist_get_users_by_service(1) INTO v_barr;
+    SELECT blacklist_get_users_by_service(v_admin1, 1) INTO v_barr;
     IF v_barr IS DISTINCT FROM ARRAY[7000003]::BIGINT[] THEN
         RAISE EXCEPTION 'FAIL 5.18: %', v_barr;
     END IF;
-    SELECT blacklist_get_users_by_service(2) INTO v_barr;
+    SELECT blacklist_get_users_by_service(v_admin1, 2) INTO v_barr;
     IF v_barr IS NULL OR cardinality(v_barr) <> 0 THEN
         RAISE EXCEPTION 'FAIL 5.18b: %', v_barr;
     END IF;
     RAISE NOTICE 'PASS 5.18: blacklist_get_users_by_service (список + пустой сервис)';
+
+    -- 5.19 blacklist_get_users_by_service: проверки оператора — как в get_users
+    BEGIN
+        PERFORM blacklist_get_users_by_service(v_userB, 1);
+        RAISE EXCEPTION 'FAIL 5.19a';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%недостаточно прав%' THEN
+            RAISE EXCEPTION 'FAIL 5.19a: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.19a: blacklist_get_users_by_service обычным пользователем -> ошибка (%)', SQLERRM;
+    END;
+
+    BEGIN
+        PERFORM blacklist_get_users_by_service(v_userA, 1);
+        RAISE EXCEPTION 'FAIL 5.19b';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%заблокирован%' THEN
+            RAISE EXCEPTION 'FAIL 5.19b: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.19b: blacklist_get_users_by_service забаненным -> ошибка (%)', SQLERRM;
+    END;
+
+    BEGIN
+        PERFORM blacklist_get_users_by_service(99999999, 1);
+        RAISE EXCEPTION 'FAIL 5.19c';
+    EXCEPTION WHEN OTHERS THEN
+        IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+        IF SQLERRM NOT LIKE '%не найден%' THEN
+            RAISE EXCEPTION 'FAIL 5.19c: не та ошибка: %', SQLERRM;
+        END IF;
+        RAISE NOTICE 'PASS 5.19c: blacklist_get_users_by_service с несуществующим оператором -> ошибка (%)', SQLERRM;
+    END;
 END $$;
 
 -- =====================================================================

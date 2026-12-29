@@ -397,12 +397,16 @@ func TestPostgresFunctions(t *testing.T) {
 			!strings.Contains(err.Error(), "заблокирован") {
 			t.Errorf("get_users as banned user = %v, want banned error", err)
 		}
-		bannedIDs, err := c.BlacklistGetUsersByService(ctx, 1)
+		bannedIDs, err := c.BlacklistGetUsersByService(ctx, adminID, 1)
 		if err != nil {
 			t.Fatalf("BlacklistGetUsersByService: %v", err)
 		}
 		if !slices.Contains(bannedIDs, int64(990000001)) {
 			t.Errorf("get_users_by_service = %v, want contains 990000001", bannedIDs)
+		}
+		if _, err := c.BlacklistGetUsersByService(ctx, user1ID, 1); err == nil ||
+			!strings.Contains(err.Error(), "заблокирован") {
+			t.Errorf("get_users_by_service as banned user = %v, want banned error", err)
 		}
 
 		if err := c.BlacklistDelete(ctx, user1ID, adminID); err != nil {

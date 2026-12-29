@@ -37,6 +37,11 @@ type blacklistGetUsersRequest struct {
 	OperatorUserID int32 `json:"operator_user_id"`
 }
 
+type blacklistGetUsersByServiceRequest struct {
+	OperatorUserID int32 `json:"operator_user_id"`
+	ServiceID      int32 `json:"service_id"`
+}
+
 type usersUpdateUsernameRequest struct {
 	ServiceID      int32   `json:"service_id"`
 	ExternalUserID int64   `json:"external_user_id"`

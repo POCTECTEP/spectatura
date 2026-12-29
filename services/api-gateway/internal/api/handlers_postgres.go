@@ -136,12 +136,12 @@ func (s *Server) handleBlacklistGetUsers(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleBlacklistGetUsersByService(w http.ResponseWriter, r *http.Request) {
-	var req serviceIDRequest
+	var req blacklistGetUsersByServiceRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	call(w, func() (any, error) {
-		return s.pg.BlacklistGetUsersByService(r.Context(), req.ServiceID)
+		return s.pg.BlacklistGetUsersByService(r.Context(), req.OperatorUserID, req.ServiceID)
 	})
 }
 

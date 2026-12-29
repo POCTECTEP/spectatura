@@ -65,10 +65,11 @@ func (c *Client) BlacklistGetUsers(ctx context.Context, operatorUserID int32) (j
 }
 
 // BlacklistGetUsersByService возвращает external_user_id всех забаненных
-// пользователей сервиса; забаненных нет — пустой срез. Проверок нет.
-func (c *Client) BlacklistGetUsersByService(ctx context.Context, serviceID int32) ([]int64, error) {
+// пользователей сервиса; забаненных нет — пустой срез. Оператор проверяется
+// на право чтения — как в BlacklistGetUsers.
+func (c *Client) BlacklistGetUsersByService(ctx context.Context, operatorUserID, serviceID int32) ([]int64, error) {
 	var ids []int64
-	if err := c.Pool.QueryRow(ctx, "SELECT public.blacklist_get_users_by_service($1)", serviceID).Scan(&ids); err != nil {
+	if err := c.Pool.QueryRow(ctx, "SELECT public.blacklist_get_users_by_service($1, $2)", operatorUserID, serviceID).Scan(&ids); err != nil {
 		return nil, err
 	}
 	return ids, nil

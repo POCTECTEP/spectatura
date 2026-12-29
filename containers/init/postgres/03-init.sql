@@ -192,11 +192,11 @@ BEGIN
 END;
 $$;
 
--- blacklist_get_users(p_operator_id) -> JSONB — забаненные по сервисам:
+-- blacklist_get_users(p_operator_user_id) -> JSONB — забаненные по сервисам:
 -- {"<service_id>": [<external_user_id>, ...], ...}; сервисы без банов в объект
 -- не попадают. Оператор проверяется на право чтения (существует, не забанен,
 -- роль с role_can_manage_bans); в выборке не участвует.
-CREATE OR REPLACE FUNCTION blacklist_get_users(p_operator_id INTEGER)
+CREATE OR REPLACE FUNCTION blacklist_get_users(p_operator_user_id INTEGER)
 RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
@@ -208,15 +208,15 @@ BEGIN
       INTO v_operator_role, v_operator_can_ban
     FROM users u
     JOIN roles r ON r.role_id = u.role_id
-    WHERE u.user_id = p_operator_id;
+    WHERE u.user_id = p_operator_user_id;
     IF v_operator_role IS NULL THEN
-        RAISE EXCEPTION 'blacklist_get_users: оператор (user_id=%) не найден', p_operator_id;
+        RAISE EXCEPTION 'blacklist_get_users: оператор (user_id=%) не найден', p_operator_user_id;
     END IF;
 
     -- забаненный оператор не может проводить операций; проверка бана
     -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_id) THEN
-        RAISE EXCEPTION 'blacklist_get_users: оператор (user_id=%) заблокирован', p_operator_id;
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_user_id) THEN
+        RAISE EXCEPTION 'blacklist_get_users: оператор (user_id=%) заблокирован', p_operator_user_id;
     END IF;
 
     IF NOT v_operator_can_ban THEN
@@ -237,21 +237,52 @@ BEGIN
 END;
 $$;
 
--- blacklist_get_users_by_service(p_service_id) -> BIGINT[] — external_user_id
--- всех забаненных пользователей сервиса (сортировка по возрастанию). Проверок
--- нет: ручка рассчитана на доверенный внутренний контекст.
-CREATE OR REPLACE FUNCTION blacklist_get_users_by_service(p_service_id SMALLINT)
+-- blacklist_get_users_by_service(p_operator_user_id, p_service_id) -> BIGINT[] —
+-- external_user_id всех забаненных пользователей сервиса (сортировка по
+-- возрастанию). Оператор проверяется на право чтения — как в
+-- blacklist_get_users (существует, не забанен, роль с role_can_manage_bans).
+CREATE OR REPLACE FUNCTION blacklist_get_users_by_service(
+    p_operator_user_id INTEGER,
+    p_service_id       SMALLINT
+)
 RETURNS BIGINT[]
-LANGUAGE sql
-STABLE
+LANGUAGE plpgsql
 AS $$
+DECLARE
+    v_operator_role    SMALLINT;
+    v_operator_can_ban BOOLEAN;
+    v_ids              BIGINT[];
+BEGIN
+    SELECT u.role_id, r.role_can_manage_bans
+      INTO v_operator_role, v_operator_can_ban
+    FROM users u
+    JOIN roles r ON r.role_id = u.role_id
+    WHERE u.user_id = p_operator_user_id;
+    IF v_operator_role IS NULL THEN
+        RAISE EXCEPTION 'blacklist_get_users_by_service: оператор (user_id=%) не найден', p_operator_user_id;
+    END IF;
+
+    -- забаненный оператор не может проводить операций; проверка бана
+    -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_user_id) THEN
+        RAISE EXCEPTION 'blacklist_get_users_by_service: оператор (user_id=%) заблокирован', p_operator_user_id;
+    END IF;
+
+    IF NOT v_operator_can_ban THEN
+        RAISE EXCEPTION 'blacklist_get_users_by_service: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+            v_operator_role;
+    END IF;
+
     SELECT ARRAY(
         SELECT us.external_user_id
         FROM blacklist b
         JOIN users us ON us.user_id = b.user_id
         WHERE us.service_id = p_service_id
         ORDER BY us.external_user_id
-    );
+    ) INTO v_ids;
+
+    RETURN v_ids;
+END;
 $$;
 
 -- ============================================================================
