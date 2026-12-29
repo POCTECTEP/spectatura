@@ -42,7 +42,7 @@ func NewProducer(brokers []string, topic string) *Producer {
 }
 
 const (
-	// drainIdleTimeout — сколько ReadAll/ReadAllWithoutMark ждут новое сообщение,
+	// drainIdleTimeout — сколько методы чтения ждут новое сообщение,
 	// прежде чем считать топик вычитанным.
 	drainIdleTimeout = 2 * time.Second
 
@@ -93,24 +93,28 @@ func (p *Producer) Close() error {
 	return p.writer.Close()
 }
 
-// ReadAll вычитывает все доступные сейчас сообщения топика для consumer-группы,
-// коммитя офсеты по мере чтения (at-most-once на группу). Возвращается, когда
-// drainIdleTimeout не приходит ни одного нового сообщения; первое сообщение
-// ждём до firstReadTimeout (холодный бутстрап группы на холодном брокере).
-func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Message, error) {
-	r := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:     c.brokers,
-		GroupID:     group,
-		Topic:       topic,
-		StartOffset: kafka.FirstOffset,
-	})
-	defer r.Close()
+// Send записывает сообщение в указанный топик и подтверждает доставку брокеру:
+// продюсер создаётся на вызов и закрывается после записи — асинхронный Writer
+// флашится при Close, и ошибки доставки всплывают именно там.
+func (c *Client) Send(ctx context.Context, topic string, key, value []byte) error {
+	p := NewProducer(c.brokers, topic)
+	if err := p.Send(ctx, key, value); err != nil {
+		_ = p.Close()
+		return err
+	}
+	return p.Close()
+}
 
+// drainMessages вычитывает сообщения через fetch, пока drainIdleTimeout не
+// наступит без нового сообщения; первое сообщение ждём до firstReadTimeout
+// (холодный бутстрап группы на холодном брокере). fetch — либо ReadMessage
+// (коммитит офсеты consumer-группы), либо FetchMessage (чтение без коммита).
+func drainMessages(ctx context.Context, fetch func(context.Context) (kafka.Message, error)) ([]kafka.Message, error) {
 	var msgs []kafka.Message
 	readTimeout := firstReadTimeout
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
-		msg, err := r.ReadMessage(readCtx)
+		msg, err := fetch(readCtx)
 		cancel()
 
 		// kafka-go заворачивает таймауты выборки («fetching message: ...»), поэтому
@@ -128,6 +132,34 @@ func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Mess
 	return msgs, nil
 }
 
+// ReadAll вычитывает все доступные сейчас сообщения топика для consumer-группы,
+// коммитя офсеты по мере чтения (at-most-once на группу).
+func (c *Client) ReadAll(ctx context.Context, topic, group string) ([]kafka.Message, error) {
+	r := kafka.NewReader(kafka.ReaderConfig{
+		Brokers:     c.brokers,
+		GroupID:     group,
+		Topic:       topic,
+		StartOffset: kafka.FirstOffset,
+	})
+	defer r.Close()
+	return drainMessages(ctx, r.ReadMessage)
+}
+
+// ReadUnreadWithoutMark читает ещё не прочитанные сообщения указанной
+// consumer-группы и НЕ коммитит офсеты: следующий вызов вернёт те же
+// сообщения. В отличие от ReadAllWithoutMark (смотрит топик с начала и без
+// группы), учитывает прогресс именно этой группы.
+func (c *Client) ReadUnreadWithoutMark(ctx context.Context, topic, group string) ([]kafka.Message, error) {
+	r := kafka.NewReader(kafka.ReaderConfig{
+		Brokers:     c.brokers,
+		GroupID:     group,
+		Topic:       topic,
+		StartOffset: kafka.FirstOffset,
+	})
+	defer r.Close()
+	return drainMessages(ctx, r.FetchMessage)
+}
+
 // ReadAllWithoutMark читает все сообщения топика с начала и НЕ коммитит офсеты:
 // следующий вызов перечитает те же сообщения. Подходит для «просмотра» без
 // потребления. GroupID здесь не используется: без коммитов группа бессмысленна.
@@ -138,24 +170,7 @@ func (c *Client) ReadAllWithoutMark(ctx context.Context, topic string) ([]kafka.
 		StartOffset: kafka.FirstOffset,
 	})
 	defer r.Close()
-
-	var msgs []kafka.Message
-	readTimeout := firstReadTimeout
-	for {
-		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
-		msg, err := r.FetchMessage(readCtx)
-		cancel()
-
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch message: %w", err)
-		}
-		msgs = append(msgs, msg)
-		readTimeout = drainIdleTimeout
-	}
-	return msgs, nil
+	return drainMessages(ctx, r.FetchMessage)
 }
 
 // ListenAndExecute циклически читает сообщения топика и передаёт каждое handler'у.

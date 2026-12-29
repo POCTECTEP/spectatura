@@ -105,6 +105,42 @@ func TestKafkaClient(t *testing.T) {
 		t.Logf("PASS ReadAllWithoutMark: call1=%d call2=%d (перечитывает, сигнатура без group)", len(m1), len(m2))
 	})
 
+	t.Run("readunreadwithoutmark_group_semantics", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		topic := fresh("zz-itest-ruwm")
+		p := shkafka.NewProducer(brokers, topic)
+		for i := 0; i < 2; i++ {
+			p.Send(ctx, []byte("k"), []byte(fmt.Sprintf("v%d", i)))
+		}
+		if err := p.Close(); err != nil {
+			t.Fatalf("Close (async-доставка сообщений не прошла): %v", err)
+		}
+
+		c := shkafka.NewClient(brokers)
+		g := fresh("grp-itest-ruwm")
+		m1, e1 := c.ReadUnreadWithoutMark(ctx, topic, g)
+		m2, e2 := c.ReadUnreadWithoutMark(ctx, topic, g)
+		if e1 != nil || len(m1) != 2 {
+			t.Errorf("call1: %d msgs err=%v, want 2 nil", len(m1), e1)
+		}
+		if e2 != nil || len(m2) != 2 {
+			t.Errorf("call2 (офсеты не закоммичены): %d msgs err=%v, want 2 nil", len(m2), e2)
+		}
+		t.Logf("PASS ReadUnreadWithoutMark: перечитывает без коммита (%d, %d)", len(m1), len(m2))
+
+		// группа всё ещё «не прочитала»: ReadAll отдаёт те же 2 сообщения и коммитит
+		m3, e3 := c.ReadAll(ctx, topic, g)
+		m4, e4 := c.ReadAll(ctx, topic, g)
+		if e3 != nil || len(m3) != 2 {
+			t.Errorf("ReadAll после no-mark: %d msgs err=%v, want 2 nil", len(m3), e3)
+		}
+		if e4 != nil || len(m4) != 0 {
+			t.Errorf("ReadAll после коммита: %d msgs err=%v, want 0 nil", len(m4), e4)
+		}
+		t.Logf("PASS group-семантика: no-mark не сдвинул офсеты, ReadAll вычитал группу (%d→%d)", len(m3), len(m4))
+	})
+
 	t.Run("listen_small_messages_delivered", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
