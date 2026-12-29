@@ -309,24 +309,24 @@ services:
 #    restart: unless-stopped
 #    logging: *default-logging
 #
-#  audit-log:
-#    build:
-#      context: .
-#      dockerfile: Dockerfile
-#      args:
-#        SERVICE_NAME: audit-log
-#    container_name: audit-log
-#    environment:
-#      <<: *common-env
-#    depends_on:
-#      kafka:
-#        condition: service_started
-#      clickhouse:
-#        condition: service_started
-#    networks:
-#      - backend
-#    restart: unless-stopped
-#    logging: *default-logging
+  audit-log:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: audit-log
+    container_name: audit-log
+    environment:
+      <<: *common-env
+    depends_on:
+      kafka:
+        condition: service_started
+      clickhouse:
+        condition: service_started
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
 #
 #  external-ingestion:
 #    build:
