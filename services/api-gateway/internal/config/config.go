@@ -16,6 +16,7 @@ type Config struct {
 	ClickHousePassword string
 	RedisAddr          string
 	RedisPassword      string
+	KafkaBroker        string
 }
 
 // Load читает настройки из окружения; shared/env подхватывает .env из корня
@@ -66,6 +67,16 @@ func Load() (*Config, error) {
 		redisAddr = os.Getenv("REDIS_HOST") + ":" + os.Getenv("REDIS_PORT")
 	}
 
+	// KAFKA_BROKER — готовый адрес из common-env; для локального запуска
+	// собирается из KAFKA_HOST/KAFKA_PORT (внешний advertised-листнер брокера).
+	kafkaBroker := os.Getenv("KAFKA_BROKER")
+	if kafkaBroker == "" {
+		if err := required("KAFKA_HOST", "KAFKA_PORT"); err != nil {
+			return nil, err
+		}
+		kafkaBroker = os.Getenv("KAFKA_HOST") + ":" + os.Getenv("KAFKA_PORT")
+	}
+
 	port := os.Getenv("API_GATEWAY_PORT")
 	if port == "" {
 		port = "8080"
@@ -80,5 +91,6 @@ func Load() (*Config, error) {
 		ClickHousePassword: os.Getenv("CLICKHOUSE_PASSWORD"),
 		RedisAddr:          redisAddr,
 		RedisPassword:      os.Getenv("REDIS_PASSWORD"),
+		KafkaBroker:        kafkaBroker,
 	}, nil
 }

@@ -2,7 +2,7 @@
 //
 // Поднимает HTTP-сервер с ручками формата table/action: аргументы функций
 // подаются телами запросов, вызываются обёртки shared-компонентов
-// (postgres-функции, batch-writers clickhouse, хелперы redis).
+// (postgres-функции, batch-writers clickhouse, хелперы redis, kafka).
 package main
 
 import (
@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	shclickhouse "project/shared/clickhouse"
+	shkafka "project/shared/kafka"
 	shpostgres "project/shared/postgres"
 	shredis "project/shared/redis"
 
@@ -50,9 +52,11 @@ func main() {
 	}
 	defer rds.Close()
 
+	ks := shkafka.NewClient(strings.Split(cfg.KafkaBroker, ","))
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.NewServer(pg, ch, rds).Routes(),
+		Handler:           api.NewServer(pg, ch, rds, ks).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
