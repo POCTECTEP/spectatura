@@ -279,3 +279,15 @@ type redisExpireRequest struct {
 type redisKeysRequest struct {
 	Pattern string `json:"pattern"`
 }
+
+// ========== kafka ==========
+
+type kafkaSendRequest struct {
+	Topic   string `json:"topic"`
+	Message string `json:"message"`
+}
+
+type kafkaGetUnreadRequest struct {
+	Topic string `json:"topic"`
+	Group string `json:"group"`
+}

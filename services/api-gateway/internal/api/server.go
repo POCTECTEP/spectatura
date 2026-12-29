@@ -1,5 +1,5 @@
 // Package api — HTTP-обработчики api-gateway: ручки формата table/action,
-// где каждая вызывает функцию shared-компонента (postgres, clickhouse, redis)
+// где каждая вызывает функцию shared-компонента (postgres, clickhouse, redis, kafka)
 // с аргументами из тела запроса.
 //
 // Формат ответа: {"ok": true, "result": ...} либо {"ok": false, "error": "..."};
@@ -16,6 +16,7 @@ import (
 	"net/http"
 
 	shclickhouse "project/shared/clickhouse"
+	shkafka "project/shared/kafka"
 	shpostgres "project/shared/postgres"
 	shredis "project/shared/redis"
 
@@ -29,19 +30,21 @@ type Server struct {
 	pg  *shpostgres.Client
 	ch  *shclickhouse.Client
 	rds *shredis.Client
+	ks  *shkafka.Client
 }
 
-func NewServer(pg *shpostgres.Client, ch *shclickhouse.Client, rds *shredis.Client) *Server {
-	return &Server{pg: pg, ch: ch, rds: rds}
+func NewServer(pg *shpostgres.Client, ch *shclickhouse.Client, rds *shredis.Client, ks *shkafka.Client) *Server {
+	return &Server{pg: pg, ch: ch, rds: rds, ks: ks}
 }
 
-// Routes регистрирует все ручки: функции postgres, writers clickhouse и
-// хелперы redis.
+// Routes регистрирует все ручки: функции postgres, writers clickhouse,
+// хелперы redis и kafka.
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	s.registerPostgres(mux)
 	s.registerClickHouse(mux)
 	s.registerRedis(mux)
+	s.registerKafka(mux)
 	return mux
 }
 
