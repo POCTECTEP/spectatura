@@ -30,26 +30,48 @@ func numericParam(value *decimal.Decimal) (any, error) {
 	return numeric, nil
 }
 
-// Ban добавляет запись в blacklist. Оператор (bannedBy) должен не состоять в
-// blacklist, иметь роль с role_can_manage_bans и role_id строго выше роли цели.
-// Цель уже в blacklist — no-op.
-func (c *Client) Ban(ctx context.Context, userID, bannedBy int32, reason *string) error {
-	_, err := c.Exec(ctx, "SELECT public.ban($1, $2, $3)", userID, bannedBy, reason)
+// BlacklistRegister добавляет запись в blacklist. Оператор (operatorUserID)
+// должен не состоять в blacklist, иметь роль с role_can_manage_bans и role_id
+// строго выше роли цели. Цель уже в blacklist — no-op.
+func (c *Client) BlacklistRegister(ctx context.Context, userID, operatorUserID int32, reason *string) error {
+	_, err := c.Exec(ctx, "SELECT public.blacklist_register($1, $2, $3)", userID, operatorUserID, reason)
 	return err
 }
 
 // BlacklistUpdateReason обновляет причину блокировки; проверки оператора — как
-// в Ban. Цели нет в blacklist — no-op.
-func (c *Client) BlacklistUpdateReason(ctx context.Context, userID, bannedBy int32, reason *string) error {
-	_, err := c.Exec(ctx, "SELECT public.blacklist_update_reason($1, $2, $3)", userID, bannedBy, reason)
+// в BlacklistRegister. Цели нет в blacklist — no-op.
+func (c *Client) BlacklistUpdateReason(ctx context.Context, userID, operatorUserID int32, reason *string) error {
+	_, err := c.Exec(ctx, "SELECT public.blacklist_update_reason($1, $2, $3)", userID, operatorUserID, reason)
 	return err
 }
 
-// Unban удаляет запись из blacklist; проверки оператора — как в Ban.
-// Цели нет в blacklist — no-op.
-func (c *Client) Unban(ctx context.Context, userID, bannedBy int32) error {
-	_, err := c.Exec(ctx, "SELECT public.unban($1, $2)", userID, bannedBy)
+// BlacklistDelete удаляет запись из blacklist; проверки оператора — как в
+// BlacklistRegister. Цели нет в blacklist — no-op.
+func (c *Client) BlacklistDelete(ctx context.Context, userID, operatorUserID int32) error {
+	_, err := c.Exec(ctx, "SELECT public.blacklist_delete($1, $2)", userID, operatorUserID)
 	return err
+}
+
+// BlacklistGetUsers возвращает забаненных по сервисам: {"<service_id>":
+// [<external_user_id>, ...], ...}; сервисы без банов в объект не попадают.
+// Оператор проверяется на право чтения (существует, не забанен, роль с
+// role_can_manage_bans), в выборке не участвует.
+func (c *Client) BlacklistGetUsers(ctx context.Context, operatorUserID int32) (json.RawMessage, error) {
+	var result json.RawMessage
+	if err := c.Pool.QueryRow(ctx, "SELECT public.blacklist_get_users($1)", operatorUserID).Scan(&result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// BlacklistGetUsersByService возвращает external_user_id всех забаненных
+// пользователей сервиса; забаненных нет — пустой срез. Проверок нет.
+func (c *Client) BlacklistGetUsersByService(ctx context.Context, serviceID int32) ([]int64, error) {
+	var ids []int64
+	if err := c.Pool.QueryRow(ctx, "SELECT public.blacklist_get_users_by_service($1)", serviceID).Scan(&ids); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 // GamesRegister добавляет игру; дубликат имени — no-op.
@@ -157,6 +179,17 @@ func (c *Client) ItemsIdentifyExternal(ctx context.Context, items any) ([]*int32
 		return nil, err
 	}
 	return ids, nil
+}
+
+// ItemsGetByName возвращает совпадения по мягкому имени (нижний регистр, без
+// кавычек): [[item_id, purchase_price, sale_price, purchases_count,
+// sales_count], ...]; совпадений нет — пустой массив.
+func (c *Client) ItemsGetByName(ctx context.Context, itemName string) (json.RawMessage, error) {
+	var result json.RawMessage
+	if err := c.Pool.QueryRow(ctx, "SELECT public.items_get_by_name($1)", itemName).Scan(&result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // LanguagesRegister добавляет язык с переводом (JSON-объект); дубликат кода —
@@ -379,5 +412,12 @@ func (c *Client) UsersUpdateLanguage(ctx context.Context, serviceID int32, exter
 	languageCode string) error {
 	_, err := c.Exec(ctx, "SELECT public.users_update_language($1, $2, $3)",
 		serviceID, externalUserID, languageCode)
+	return err
+}
+
+// UsersUpdateRoleID обновляет роль пользователя; проверок нет (доверенный
+// внутренний контекст). Цели нет — no-op.
+func (c *Client) UsersUpdateRoleID(ctx context.Context, userID, roleID int32) error {
+	_, err := c.Exec(ctx, "SELECT public.users_update_role_id($1, $2)", userID, roleID)
 	return err
 }

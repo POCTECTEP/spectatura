@@ -29,14 +29,15 @@
 -- blacklist
 -- ============================================================================
 
--- ban(p_user_id, p_banned_by, p_ban_reason) — добавить запись в blacklist.
--- Оператор (p_banned_by) должен: не состоять в blacklist, иметь роль с
--- role_can_manage_bans = true и role_id строго выше роли цели (p_user_id).
--- Если цель уже в blacklist — no-op: дубликат не создаётся, причина не меняется.
-CREATE OR REPLACE FUNCTION ban(
-    p_user_id    INTEGER,
-    p_banned_by  INTEGER,
-    p_ban_reason TEXT
+-- blacklist_register(p_user_id, p_operator_user_id, p_ban_reason) — добавить
+-- запись в blacklist. Оператор (p_operator_user_id) должен: не состоять в
+-- blacklist, иметь роль с role_can_manage_bans = true и role_id строго выше
+-- роли цели (p_user_id). Если цель уже в blacklist — no-op: дубликат не
+-- создаётся, причина не меняется.
+CREATE OR REPLACE FUNCTION blacklist_register(
+    p_user_id          INTEGER,
+    p_operator_user_id INTEGER,
+    p_ban_reason       TEXT
 )
 RETURNS VOID
 LANGUAGE plpgsql
@@ -50,47 +51,47 @@ BEGIN
       INTO v_operator_role, v_operator_can_ban
     FROM users u
     JOIN roles r ON r.role_id = u.role_id
-    WHERE u.user_id = p_banned_by;
+    WHERE u.user_id = p_operator_user_id;
     IF v_operator_role IS NULL THEN
-        RAISE EXCEPTION 'ban: оператор (user_id=%) не найден', p_banned_by;
+        RAISE EXCEPTION 'blacklist_register: оператор (user_id=%) не найден', p_operator_user_id;
     END IF;
 
     -- забаненный оператор не может проводить операций; проверка бана
     -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
-        RAISE EXCEPTION 'ban: оператор (user_id=%) заблокирован', p_banned_by;
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_user_id) THEN
+        RAISE EXCEPTION 'blacklist_register: оператор (user_id=%) заблокирован', p_operator_user_id;
     END IF;
 
     SELECT role_id INTO v_target_role
     FROM users
     WHERE user_id = p_user_id;
     IF v_target_role IS NULL THEN
-        RAISE EXCEPTION 'ban: цель (user_id=%) не найдена', p_user_id;
+        RAISE EXCEPTION 'blacklist_register: цель (user_id=%) не найдена', p_user_id;
     END IF;
 
     IF v_operator_role <= v_target_role THEN
-        RAISE EXCEPTION 'ban: недостаточно прав — роль оператора (%) не выше роли цели (%)',
+        RAISE EXCEPTION 'blacklist_register: недостаточно прав — роль оператора (%) не выше роли цели (%)',
             v_operator_role, v_target_role;
     END IF;
 
     IF NOT v_operator_can_ban THEN
-        RAISE EXCEPTION 'ban: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+        RAISE EXCEPTION 'blacklist_register: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
             v_operator_role;
     END IF;
 
     INSERT INTO blacklist (user_id, banned_by, ban_reason)
-    VALUES (p_user_id, p_banned_by, p_ban_reason)
+    VALUES (p_user_id, p_operator_user_id, p_ban_reason)
     ON CONFLICT (user_id) DO NOTHING; -- уже забанен -> no-op
 END;
 $$;
 
--- blacklist_update_reason(p_user_id, p_banned_by, p_ban_reason) — обновить
--- причину блокировки. Проверки оператора — как в ban(). Если цели нет в
--- blacklist — no-op (запись не создаётся).
+-- blacklist_update_reason(p_user_id, p_operator_user_id, p_ban_reason) —
+-- обновить причину блокировки. Проверки оператора — как в blacklist_register().
+-- Если цели нет в blacklist — no-op (запись не создаётся).
 CREATE OR REPLACE FUNCTION blacklist_update_reason(
-    p_user_id    INTEGER,
-    p_banned_by  INTEGER,
-    p_ban_reason TEXT
+    p_user_id          INTEGER,
+    p_operator_user_id INTEGER,
+    p_ban_reason       TEXT
 )
 RETURNS VOID
 LANGUAGE plpgsql
@@ -104,15 +105,15 @@ BEGIN
       INTO v_operator_role, v_operator_can_ban
     FROM users u
     JOIN roles r ON r.role_id = u.role_id
-    WHERE u.user_id = p_banned_by;
+    WHERE u.user_id = p_operator_user_id;
     IF v_operator_role IS NULL THEN
-        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) не найден', p_banned_by;
+        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) не найден', p_operator_user_id;
     END IF;
 
     -- забаненный оператор не может проводить операций; проверка бана
     -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
-        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) заблокирован', p_banned_by;
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_user_id) THEN
+        RAISE EXCEPTION 'blacklist_update_reason: оператор (user_id=%) заблокирован', p_operator_user_id;
     END IF;
 
     SELECT role_id INTO v_target_role
@@ -138,13 +139,13 @@ BEGIN
 END;
 $$;
 
--- unban(p_user_id, p_banned_by) — удалить запись из blacklist.
--- Проверки оператора — как в ban(): он не обязан быть автором блокировки,
--- достаточно роли с role_can_manage_bans = true и role_id выше роли цели.
--- Если цели нет в blacklist — no-op.
-CREATE OR REPLACE FUNCTION unban(
-    p_user_id   INTEGER,
-    p_banned_by INTEGER
+-- blacklist_delete(p_user_id, p_operator_user_id) — удалить запись из blacklist.
+-- Проверки оператора — как в blacklist_register(): он не обязан быть автором
+-- блокировки, достаточно роли с role_can_manage_bans = true и role_id выше
+-- роли цели. Если цели нет в blacklist — no-op.
+CREATE OR REPLACE FUNCTION blacklist_delete(
+    p_user_id          INTEGER,
+    p_operator_user_id INTEGER
 )
 RETURNS VOID
 LANGUAGE plpgsql
@@ -158,37 +159,99 @@ BEGIN
       INTO v_operator_role, v_operator_can_ban
     FROM users u
     JOIN roles r ON r.role_id = u.role_id
-    WHERE u.user_id = p_banned_by;
+    WHERE u.user_id = p_operator_user_id;
     IF v_operator_role IS NULL THEN
-        RAISE EXCEPTION 'unban: оператор (user_id=%) не найден', p_banned_by;
+        RAISE EXCEPTION 'blacklist_delete: оператор (user_id=%) не найден', p_operator_user_id;
     END IF;
 
     -- забаненный оператор не может проводить операций; проверка бана
     -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
-    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_banned_by) THEN
-        RAISE EXCEPTION 'unban: оператор (user_id=%) заблокирован', p_banned_by;
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_user_id) THEN
+        RAISE EXCEPTION 'blacklist_delete: оператор (user_id=%) заблокирован', p_operator_user_id;
     END IF;
 
     SELECT role_id INTO v_target_role
     FROM users
     WHERE user_id = p_user_id;
     IF v_target_role IS NULL THEN
-        RAISE EXCEPTION 'unban: цель (user_id=%) не найдена', p_user_id;
+        RAISE EXCEPTION 'blacklist_delete: цель (user_id=%) не найдена', p_user_id;
     END IF;
 
     IF v_operator_role <= v_target_role THEN
-        RAISE EXCEPTION 'unban: недостаточно прав — роль оператора (%) не выше роли цели (%)',
+        RAISE EXCEPTION 'blacklist_delete: недостаточно прав — роль оператора (%) не выше роли цели (%)',
             v_operator_role, v_target_role;
     END IF;
 
     IF NOT v_operator_can_ban THEN
-        RAISE EXCEPTION 'unban: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+        RAISE EXCEPTION 'blacklist_delete: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
             v_operator_role;
     END IF;
 
     DELETE FROM blacklist
     WHERE user_id = p_user_id; -- нет записи -> no-op
 END;
+$$;
+
+-- blacklist_get_users(p_operator_id) -> JSONB — забаненные по сервисам:
+-- {"<service_id>": [<external_user_id>, ...], ...}; сервисы без банов в объект
+-- не попадают. Оператор проверяется на право чтения (существует, не забанен,
+-- роль с role_can_manage_bans); в выборке не участвует.
+CREATE OR REPLACE FUNCTION blacklist_get_users(p_operator_id INTEGER)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_operator_role    SMALLINT;
+    v_operator_can_ban BOOLEAN;
+BEGIN
+    SELECT u.role_id, r.role_can_manage_bans
+      INTO v_operator_role, v_operator_can_ban
+    FROM users u
+    JOIN roles r ON r.role_id = u.role_id
+    WHERE u.user_id = p_operator_id;
+    IF v_operator_role IS NULL THEN
+        RAISE EXCEPTION 'blacklist_get_users: оператор (user_id=%) не найден', p_operator_id;
+    END IF;
+
+    -- забаненный оператор не может проводить операций; проверка бана
+    -- приоритетнее ролевых — забаненный всегда получает сообщение о блокировке
+    IF EXISTS (SELECT 1 FROM blacklist WHERE user_id = p_operator_id) THEN
+        RAISE EXCEPTION 'blacklist_get_users: оператор (user_id=%) заблокирован', p_operator_id;
+    END IF;
+
+    IF NOT v_operator_can_ban THEN
+        RAISE EXCEPTION 'blacklist_get_users: недостаточно прав — у роли оператора (%) нет флага role_can_manage_bans',
+            v_operator_role;
+    END IF;
+
+    RETURN COALESCE((
+        SELECT jsonb_object_agg(t.service_id::text, t.ids)
+        FROM (
+            SELECT us.service_id,
+                   jsonb_agg(us.external_user_id ORDER BY us.external_user_id) AS ids
+            FROM blacklist b
+            JOIN users us ON us.user_id = b.user_id
+            GROUP BY us.service_id
+        ) t
+    ), '{}'::jsonb);
+END;
+$$;
+
+-- blacklist_get_users_by_service(p_service_id) -> BIGINT[] — external_user_id
+-- всех забаненных пользователей сервиса (сортировка по возрастанию). Проверок
+-- нет: ручка рассчитана на доверенный внутренний контекст.
+CREATE OR REPLACE FUNCTION blacklist_get_users_by_service(p_service_id SMALLINT)
+RETURNS BIGINT[]
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT ARRAY(
+        SELECT us.external_user_id
+        FROM blacklist b
+        JOIN users us ON us.user_id = b.user_id
+        WHERE us.service_id = p_service_id
+        ORDER BY us.external_user_id
+    );
 $$;
 
 -- ============================================================================
@@ -530,6 +593,41 @@ BEGIN
 
     RETURN v_result;
 END;
+$$;
+
+-- items_get_by_name(p_item_name) -> JSONB — идентификаторы и статистика
+-- предметов по имени: [[item_id, purchase_price, sale_price, purchases_count,
+-- sales_count], ...] (сортировка по item_id); имя может встречаться у нескольких
+-- предметов — возвращаются все совпадения. Поиск мягкий: с обеих сторон имя
+-- приводится к нижнему регистру и из него удаляются кавычки (" ' « »).
+-- purchases_count/sales_count — число подписок на предмет (tracking_target_id
+-- 3 = Purchase, 2 = Sale).
+CREATE OR REPLACE FUNCTION items_get_by_name(p_item_name TEXT)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+AS $$
+    WITH norm AS (
+        SELECT translate(lower(p_item_name), '"''«»', '') AS item_name
+    )
+    SELECT COALESCE((
+        SELECT jsonb_agg(
+               jsonb_build_array(item.item_id, item.purchase_price, item.sale_price,
+                                 item.purchases_count, item.sales_count)
+               ORDER BY item.item_id)
+        FROM (
+            SELECT i.item_id,
+                   i.purchase_price,
+                   i.sale_price,
+                   (SELECT count(*) FROM notify_subscriptions ns
+                     WHERE ns.item_id = i.item_id AND ns.tracking_target_id = 3) AS purchases_count,
+                   (SELECT count(*) FROM notify_subscriptions ns
+                     WHERE ns.item_id = i.item_id AND ns.tracking_target_id = 2) AS sales_count
+            FROM items i
+            CROSS JOIN norm n
+            WHERE translate(lower(i.item_name), '"''«»', '') = n.item_name
+        ) item
+    ), '[]'::jsonb);
 $$;
 
 -- ============================================================================
@@ -1049,4 +1147,19 @@ BEGIN
     WHERE service_id = p_service_id
       AND external_user_id = p_external_user_id; -- нет пользователя -> no-op
 END;
+$$;
+
+-- users_update_role_id(p_user_id, p_role_id) — обновить роль пользователя.
+-- Проверок нет: ручка рассчитана на доверенный внутренний контекст. Цели нет —
+-- no-op; несуществующий role_id — ошибка FK.
+CREATE OR REPLACE FUNCTION users_update_role_id(
+    p_user_id INTEGER,
+    p_role_id SMALLINT
+)
+RETURNS VOID
+LANGUAGE sql
+AS $$
+    UPDATE users
+    SET role_id = p_role_id
+    WHERE user_id = p_user_id; -- нет пользователя -> no-op
 $$;

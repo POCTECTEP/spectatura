@@ -16,15 +16,25 @@ type usersRegisterRequest struct {
 	TruthLanguage  string  `json:"truth_language"`
 }
 
-type usersBanRequest struct {
-	UserID    int32   `json:"user_id"`
-	BannedBy  int32   `json:"banned_by"`
-	BanReason *string `json:"ban_reason"`
+type blacklistRegisterRequest struct {
+	UserID         int32   `json:"user_id"`
+	OperatorUserID int32   `json:"operator_user_id"`
+	BanReason      *string `json:"ban_reason"`
 }
 
-type usersUnbanRequest struct {
-	UserID   int32 `json:"user_id"`
-	BannedBy int32 `json:"banned_by"`
+type blacklistDeleteRequest struct {
+	UserID         int32 `json:"user_id"`
+	OperatorUserID int32 `json:"operator_user_id"`
+}
+
+type blacklistUpdateReasonRequest struct {
+	UserID         int32   `json:"user_id"`
+	OperatorUserID int32   `json:"operator_user_id"`
+	BanReason      *string `json:"ban_reason"`
+}
+
+type blacklistGetUsersRequest struct {
+	OperatorUserID int32 `json:"operator_user_id"`
 }
 
 type usersUpdateUsernameRequest struct {
@@ -37,6 +47,11 @@ type usersUpdateLanguageRequest struct {
 	ServiceID      int32  `json:"service_id"`
 	ExternalUserID int64  `json:"external_user_id"`
 	LanguageCode   string `json:"language_code"`
+}
+
+type usersUpdateRoleIDRequest struct {
+	UserID int32 `json:"user_id"`
+	RoleID int32 `json:"role_id"`
 }
 
 // ========== postgres: games ==========
@@ -62,6 +77,10 @@ type itemsPayloadRequest struct {
 
 type itemsDeleteRequest struct {
 	ItemIDs any `json:"item_ids"`
+}
+
+type itemsGetByNameRequest struct {
+	ItemName string `json:"item_name"`
 }
 
 // ========== postgres: languages ==========
