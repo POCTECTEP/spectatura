@@ -14,6 +14,9 @@ import (
 	"project/services/telegram-gateway/internal/handler"
 )
 
+// serviceID — id сервиса Telegram в таблице services (seed: containers/init/postgres/01-init.sql).
+const serviceID = 1
+
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
@@ -51,7 +54,7 @@ func main() {
 	bot.Debug = false
 	log.Printf("telegram bot authorized on account @%s", bot.Self.UserName)
 
-	h := handler.New(bot, cfg.APIURL)
+	h := handler.New(bot, cfg.APIBaseURL, serviceID)
 
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60

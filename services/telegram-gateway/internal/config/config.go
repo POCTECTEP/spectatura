@@ -9,7 +9,7 @@ import (
 type Config struct {
 	TelegramToken string
 	ProxyURL      string
-	APIURL        string
+	APIBaseURL    string
 }
 
 func Load() (*Config, error) {
@@ -35,11 +35,11 @@ func Load() (*Config, error) {
 	if apiPort == "" {
 		apiPort = "8080"
 	}
-	apiURL := fmt.Sprintf("http://%s:%s/event", apiHost, apiPort)
+	apiBaseURL := fmt.Sprintf("http://%s:%s", apiHost, apiPort)
 
 	return &Config{
 		TelegramToken: token,
 		ProxyURL:      proxyURL,
-		APIURL:        apiURL,
+		APIBaseURL:    apiBaseURL,
 	}, nil
 }

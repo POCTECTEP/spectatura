@@ -231,25 +231,26 @@ services:
       - backend
     restart: unless-stopped
     logging: *default-logging
-#
-#  telegram-gateway:
-#    build:
-#      context: .
-#      dockerfile: Dockerfile
-#      args:
-#        SERVICE_NAME: telegram-gateway
-#    container_name: telegram-gateway
-#    environment:
-#      <<: *common-env
-#      API_GATEWAY_URL: "http://api-gateway:8080/event"
-#      TELEGRAM_BOT_API_TOKEN: ${TELEGRAM_BOT_API_TOKEN}
-#    depends_on:
-#      - api-gateway
-#    networks:
-#      - backend
-#    restart: unless-stopped
-#    logging: *default-logging
-#
+
+  telegram-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: telegram-gateway
+    container_name: telegram-gateway
+    environment:
+      <<: *common-env
+      API_GATEWAY_HOST: api-gateway
+      API_GATEWAY_PORT: "8080"
+      TELEGRAM_BOT_API_TOKEN: ${TELEGRAM_BOT_API_TOKEN}
+    depends_on:
+      - api-gateway
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
+
 #  user-registration:
 #    build:
 #      context: .
