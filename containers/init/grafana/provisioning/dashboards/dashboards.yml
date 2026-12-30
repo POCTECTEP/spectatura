@@ -1,0 +1,16 @@
+# Провайдер дашбордов: Grafana сама подхватывает все *.json из этой папки
+# при старте и перечитывает файлы каждые updateIntervalSeconds секунд.
+# Источник истины — файлы в репозитории: правки, сделанные в UI,
+# перезаписываются из файла при следующем перечитывании.
+apiVersion: 1
+
+providers:
+  - name: 'spectatura'
+    orgId: 1
+    folder: 'Spectatura'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
