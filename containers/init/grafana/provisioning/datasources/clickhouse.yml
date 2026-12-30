@@ -1,0 +1,17 @@
+# Datasource ClickHouse для Grafana: плагин и подключение настраиваются автоматически при старте.
+# Значения ${...} раскрывает Grafana из окружения контейнера (учётные данные приходят из docker-compose).
+apiVersion: 1
+
+datasources:
+  - name: ClickHouse
+    type: grafana-clickhouse-datasource
+    access: proxy
+    isDefault: true
+    jsonData:
+      host: clickhouse
+      port: 9000
+      protocol: native
+      username: ${CLICKHOUSE_USER}
+      defaultDatabase: ${CLICKHOUSE_NAME}
+    secureJsonData:
+      password: ${CLICKHOUSE_PASSWORD}

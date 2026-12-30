@@ -138,9 +138,15 @@ services:
     ports:
       - "${GRAFANA_PORT}:3000"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      <<: *common-env
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_NAME: ${POSTGRES_NAME}
     volumes:
       - ./containers/data/grafana:/var/lib/grafana
+      - ./containers/init/grafana/provisioning:/etc/grafana/provisioning
     networks:
       - backend
     restart: unless-stopped

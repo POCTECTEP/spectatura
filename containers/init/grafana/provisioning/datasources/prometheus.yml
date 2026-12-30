@@ -1,0 +1,13 @@
+# Datasource Prometheus для Grafana: тип встроен в Grafana, плагин не нужен.
+# Prometheus поднят в сети backend на порту 9090 (см. docker-compose.yml).
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
