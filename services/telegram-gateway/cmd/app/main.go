@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+
+	shmetrics "project/shared/metrics"
 
 	"project/services/telegram-gateway/internal/config"
 	"project/services/telegram-gateway/internal/handler"
@@ -16,6 +21,10 @@ import (
 
 // serviceID — id сервиса Telegram в таблице services (seed: containers/init/postgres/01-init.sql).
 const serviceID = 1
+
+// metricsAddr — адрес маленького HTTP-сервера с /metrics;
+// порт внутри контейнера, наружу не публикуется.
+const metricsAddr = ":8080"
 
 func main() {
 	cfg, err := config.Load()
@@ -56,6 +65,15 @@ func main() {
 
 	h := handler.New(bot, cfg.APIBaseURL, serviceID)
 
+	shmetrics.SetServiceInfo("telegram-gateway")
+	metricsSrv := shmetrics.Server(metricsAddr)
+	go func() {
+		log.Printf("telegram-gateway metrics server listening on %s", metricsAddr)
+		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("metrics server: %v", err)
+		}
+	}()
+
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60
 	updates := bot.GetUpdatesChan(u)
@@ -74,4 +92,10 @@ func main() {
 
 	log.Println("telegram-gateway service shutting down")
 	bot.StopReceivingUpdates()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("metrics shutdown: %v", err)
+	}
 }
