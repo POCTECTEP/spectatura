@@ -1,0 +1,15 @@
+# Datasource PostgreSQL для Grafana. Учётные данные раскрываются Grafana из
+# окружения контейнера (переменные POSTGRES_* добавлены в docker-compose.yml).
+apiVersion: 1
+
+datasources:
+  - name: PostgreSQL
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: ${POSTGRES_USER}
+    secureJsonData:
+      password: ${POSTGRES_PASSWORD}
+    jsonData:
+      database: ${POSTGRES_NAME}
+      sslmode: disable
