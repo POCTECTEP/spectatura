@@ -17,6 +17,7 @@ import (
 
 	shclickhouse "project/shared/clickhouse"
 	shkafka "project/shared/kafka"
+	shmetrics "project/shared/metrics"
 	shpostgres "project/shared/postgres"
 	shredis "project/shared/redis"
 
@@ -45,6 +46,8 @@ func (s *Server) Routes() http.Handler {
 	s.registerClickHouse(mux)
 	s.registerRedis(mux)
 	s.registerKafka(mux)
+	// Метрики Prometheus: go/process-метрики + spectatura_service_info.
+	mux.Handle("/metrics", shmetrics.Handler())
 	return mux
 }
 

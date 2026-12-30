@@ -18,6 +18,7 @@ import (
 
 	shclickhouse "project/shared/clickhouse"
 	shkafka "project/shared/kafka"
+	shmetrics "project/shared/metrics"
 	shpostgres "project/shared/postgres"
 	shredis "project/shared/redis"
 
@@ -30,6 +31,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+
+	shmetrics.SetServiceInfo("api-gateway")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

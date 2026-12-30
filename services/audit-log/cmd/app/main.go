@@ -9,7 +9,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net/http"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -19,6 +21,7 @@ import (
 
 	shclickhouse "project/shared/clickhouse"
 	shkafka "project/shared/kafka"
+	shmetrics "project/shared/metrics"
 
 	"project/services/audit-log/internal/auditlog"
 	"project/services/audit-log/internal/config"
@@ -27,6 +30,10 @@ import (
 const (
 	topicAuditLog = "audit-log"
 	groupAuditLog = "audit-log"
+
+	// metricsAddr — адрес маленького HTTP-сервера с /metrics;
+	// порт внутри контейнера, наружу не публикуется.
+	metricsAddr = ":8080"
 
 	// restartBackoff — пауза перед перезапуском цикла потребления после ошибки,
 	// чтобы не горя циклиться при недоступных ClickHouse или Kafka.
@@ -50,6 +57,23 @@ func main() {
 
 	ks := shkafka.NewClient(strings.Split(cfg.KafkaBroker, ","))
 	consumer := auditlog.NewConsumer(ch)
+
+	shmetrics.SetServiceInfo("audit-log")
+	metricsSrv := shmetrics.Server(metricsAddr)
+	go func() {
+		log.Printf("audit-log metrics server listening on %s", metricsAddr)
+		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("metrics server: %v", err)
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("metrics shutdown: %v", err)
+		}
+	}()
 
 	log.Printf("audit-log service started: consuming topic %q (group %q)", topicAuditLog, groupAuditLog)
 	for {
