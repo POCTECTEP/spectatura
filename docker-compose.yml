@@ -63,6 +63,8 @@ services:
     volumes:
       - ./containers/data/clickhouse:/var/lib/clickhouse
       - ./containers/init/clickhouse:/docker-entrypoint-initdb.d
+      # Встроенный эндпоинт метрик Prometheus (:9363)
+      - ./containers/init/clickhouse-config/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
     networks:
       - backend
     restart: unless-stopped
@@ -114,6 +116,36 @@ services:
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
     volumes:
       - ./containers/data/kafka:/var/lib/kafka/data
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter
+    container_name: postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_NAME}?sslmode=disable"
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
+
+  redis-exporter:
+    image: oliver006/redis_exporter
+    container_name: redis-exporter
+    environment:
+      REDIS_ADDR: "redis://redis:6379"
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter
+    container_name: kafka-exporter
+    command:
+      - "--kafka.server=kafka:29092"
     networks:
       - backend
     restart: unless-stopped

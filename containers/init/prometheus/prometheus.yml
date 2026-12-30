@@ -2,6 +2,27 @@ global:
   scrape_interval: 15s
 
 scrape_configs:
+  # Сам Prometheus (self-scrape)
   - job_name: 'prometheus'
     static_configs:
       - targets: ['localhost:9090']
+
+  # PostgreSQL: метрики сервера через postgres-exporter
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+
+  # ClickHouse: встроенный эндпоинт метрик сервера (:9363)
+  - job_name: 'clickhouse'
+    static_configs:
+      - targets: ['clickhouse:9363']
+
+  # Redis: метрики сервера через redis-exporter
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis-exporter:9121']
+
+  # Kafka: топики, offset'ы и lag консьюмер-групп через kafka-exporter
+  - job_name: 'kafka'
+    static_configs:
+      - targets: ['kafka-exporter:9308']

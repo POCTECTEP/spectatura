@@ -1,0 +1,10 @@
+<clickhouse>
+    <!-- Встроенный эндпоинт Prometheus: серверные метрики для скрейпа.
+         Отдаёт system.metrics / asynchronous_metrics / events / errors
+         в формате Prometheus на порту 9363 (внутри сети backend).
+         Проверка: curl http://127.0.0.1:9363/metrics -->
+    <prometheus>
+        <port>9363</port>
+        <endpoint>/metrics</endpoint>
+    </prometheus>
+</clickhouse>
