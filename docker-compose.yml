@@ -303,24 +303,24 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-#  user-registration:
-#    build:
-#      context: .
-#      dockerfile: Dockerfile
-#      args:
-#        SERVICE_NAME: user-registration
-#    container_name: user-registration
-#    environment:
-#      <<: *common-env
-#    depends_on:
-#      postgres:
-#        condition: service_healthy
-#      kafka:
-#        condition: service_started
-#    networks:
-#      - backend
-#    restart: unless-stopped
-#    logging: *default-logging
+  user-registration:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: user-registration
+    container_name: user-registration
+    environment:
+      <<: *common-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
 #
 #  user-state:
 #    build:
