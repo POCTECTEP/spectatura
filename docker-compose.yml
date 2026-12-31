@@ -130,11 +130,12 @@ services:
     restart: unless-stopped
     logging: *default-logging
     # Готовность брокера: консюмерам (audit-log, user-registration) важно дождаться,
-    # пока KRaft-брокер реально инициализирован и отвечает на Metadata-запросы.
-    # api-versions проходит слишком рано (сокет уже есть, консюмер-группа ещё нет),
-    # из-за чего консюмер подключается, висит на FetchMessage и не восстанавливается.
+    # пока KRaft-брокер реально инициализирован и отвечает на Metadata-запросы
+    # (api-versions проходит слишком рано — консюмер подключается и висит на FetchMessage).
+    # Бустрап — INTERNAL-листенер (localhost:29092): EXTERNAL advertise'ится на адрес
+    # хоста, который изнутри контейнера недостижим, и kafka-topics.sh на нём падает.
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list"]
       interval: 10s
       timeout: 10s
       retries: 5
