@@ -1,0 +1,33 @@
+# Правила алертов. Prometheus вычисляет их и отправляет сработавшие алерты
+# в alertmanager; туда их рассылает telegram-получатель (см. alertmanager.yml.tmpl).
+groups:
+  - name: availability
+    rules:
+      # Любой scrape-таргет лежит дольше 5 минут (сервисы, экспортёры, инфраструктура).
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Target {{ $labels.job }} ({{ $labels.instance }}) down более 5 минут'
+
+  - name: pipeline
+    rules:
+      # Лаг консюмер-группы Kafka: консюмер отстаёт от продакшента.
+      - alert: KafkaConsumerLagHigh
+        expr: kafka_consumergroup_lag > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Kafka lag: группа {{ $labels.consumergroup }}, топик {{ $labels.topic }} — {{ $value }} сообщений'
+
+      # Ошибки записи в ClickHouse (пайплайн audit-log / data_for_neuralnet).
+      - alert: ClickHouseFailedInserts
+        expr: rate(ClickHouseProfileEvents_FailedInsert[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'ClickHouse: записи с ошибками — {{ $value }}/sec за последние 5 минут'

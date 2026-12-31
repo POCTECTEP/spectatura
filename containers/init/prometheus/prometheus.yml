@@ -1,6 +1,16 @@
 global:
   scrape_interval: 15s
 
+# Файлы правил алертинга
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+# Куда Prometheus отправляет сработавшие алерты
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   # Сам Prometheus (self-scrape)
   - job_name: 'prometheus'

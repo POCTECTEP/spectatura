@@ -1,0 +1,20 @@
+# Шаблон конфига alertmanager. compose рендерит его через sed при старте
+# контейнера (подставляет __BOT_TOKEN__ и __CHAT_ID__ из окружения), потому
+# что alertmanager не подставляет ${ENV}-переменные в конфиге сам.
+# Прокси берётся из HTTP_PROXY/HTTPS_PROXY (proxy_from_environment).
+route:
+  receiver: 'telegram'
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: 'telegram'
+    telegram_configs:
+      - bot_token: '__BOT_TOKEN__'
+        chat_id: __CHAT_ID__
+        api_url: 'https://api.telegram.org'
+        send_resolved: true
+        http_config:
+          proxy_from_environment: true

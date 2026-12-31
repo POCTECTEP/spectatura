@@ -192,6 +192,20 @@ services:
     volumes:
       - ./containers/data/alertmanager:/alertmanager
       - ./containers/init/alertmanager:/etc/alertmanager
+    environment:
+      ALERTMANAGER_TELEGRAM_BOT_API_TOKEN: ${ALERTMANAGER_TELEGRAM_BOT_API_TOKEN}
+      ALERTMANAGER_TG_CHAT_ID: ${ALERTMANAGER_TG_CHAT_ID}
+      HTTP_PROXY: "http://${PROXY_HOST}:${PROXY_PORT}"
+      HTTPS_PROXY: "http://${PROXY_HOST}:${PROXY_PORT}"
+    # alertmanager не подставляет ${ENV} в конфиг — рендерим шаблон через sed
+    # при старте (в busybox-образе есть sh и sed, но нет envsubst).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        sed -e "s|__BOT_TOKEN__|$${ALERTMANAGER_TELEGRAM_BOT_API_TOKEN}|g"
+        -e "s|__CHAT_ID__|$${ALERTMANAGER_TG_CHAT_ID}|g"
+        /etc/alertmanager/alertmanager.yml.tmpl > /tmp/alertmanager.yml &&
+        exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager
     networks:
       - backend
     restart: unless-stopped
