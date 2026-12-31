@@ -1,6 +1,10 @@
 package api
 
-import "net/http"
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+)
 
 func (s *Server) registerPostgres(mux *http.ServeMux) {
 	mux.HandleFunc("POST /users/register", s.handleUsersRegister)
@@ -47,15 +51,42 @@ func (s *Server) registerPostgres(mux *http.ServeMux) {
 	mux.HandleFunc("POST /tracking_targets/delete", s.handleTrackingTargetsDelete)
 }
 
+// topicUserRegistration — топик, в который api-gateway кладёт сообщения
+// регистрации; их читает консюмер services/user-registration.
+const topicUserRegistration = "user-registration"
+
+// userRegistrationMessage — тело сообщения топика user-registration. Формат
+// совпадает с registration.Message консюмера services/user-registration.
+// language_id в контракт не входит: консюмер передаёт в БД nil, и функция
+// users_register подставляет 1 (en).
+type userRegistrationMessage struct {
+	ServiceID      int32   `json:"service_id"`
+	ExternalUserID int64   `json:"external_user_id"`
+	Username       *string `json:"username"`
+	TruthLanguage  string  `json:"truth_language"`
+}
+
 func (s *Server) handleUsersRegister(w http.ResponseWriter, r *http.Request) {
 	var req usersRegisterRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// Регистрация асинхронная: эндпоинт кладёт сообщение в Kafka, а пользователя
+	// регистрирует консюмер services/user-registration. Ответ 200 означает лишь,
+	// что сообщение принято, а не что пользователь уже в БД.
+	msg, err := json.Marshal(userRegistrationMessage{
+		ServiceID:      req.ServiceID,
+		ExternalUserID: req.ExternalUserID,
+		Username:       req.Username,
+		TruthLanguage:  req.TruthLanguage,
+	})
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	key := []byte(strconv.FormatInt(req.ExternalUserID, 10))
 	call(w, func() (any, error) {
-		err := s.pg.UsersRegister(r.Context(), req.ServiceID, req.ExternalUserID,
-			req.Username, req.LanguageID, req.TruthLanguage)
-		return nil, err
+		return nil, s.ks.Send(r.Context(), topicUserRegistration, key, msg)
 	})
 }
 
