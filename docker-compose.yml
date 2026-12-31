@@ -130,9 +130,11 @@ services:
     restart: unless-stopped
     logging: *default-logging
     # Готовность брокера: консюмерам (audit-log, user-registration) важно дождаться,
-    # пока KRaft-брокер реально примет соединения, а не просто контейнер started.
+    # пока KRaft-брокер реально инициализирован и отвечает на Metadata-запросы.
+    # api-versions проходит слишком рано (сокет уже есть, консюмер-группа ещё нет),
+    # из-за чего консюмер подключается, висит на FetchMessage и не восстанавливается.
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
       interval: 10s
       timeout: 10s
       retries: 5
