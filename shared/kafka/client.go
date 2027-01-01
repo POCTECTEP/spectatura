@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"time"
 
 	"github.com/segmentio/kafka-go"
@@ -63,6 +64,12 @@ const (
 	sendRetryInterval = 200 * time.Millisecond
 	// sendMaxRetries — максимум повторов записи при временных ошибках (итого ~3s).
 	sendMaxRetries = 15
+
+	// topicPollInterval — частота проверки наличия топика в метаданных брокера.
+	topicPollInterval = 500 * time.Millisecond
+	// topicWaitLogInterval — как часто сообщать, что ещё ждём топик (чтобы
+	// ожидание на холодном брокере не выглядело зависанием без логов).
+	topicWaitLogInterval = 5 * time.Second
 )
 
 // Send записывает сообщение в топик. Учти: продюсер асинхронный (Async: true),
@@ -183,12 +190,78 @@ func (c *Client) ReadAllWithoutMark(ctx context.Context, topic string) ([]kafka.
 	return drainMessages(ctx, r.FetchMessage)
 }
 
+// topicReady проверяет, что топик присутствует в метаданных брокера и имеет
+// партиции. Опрашиваем всех брокеров по очереди: достаточно одного ответа.
+func (c *Client) topicReady(ctx context.Context, topic string) error {
+	var lastErr error
+	for _, broker := range c.brokers {
+		conn, err := kafka.DialContext(ctx, "tcp", broker)
+		if err != nil {
+			if lastErr == nil {
+				lastErr = err
+			}
+			continue
+		}
+		partitions, err := conn.ReadPartitions(topic)
+		conn.Close()
+		if err != nil {
+			if lastErr == nil {
+				lastErr = err
+			}
+			continue
+		}
+		if len(partitions) == 0 {
+			if lastErr == nil {
+				lastErr = fmt.Errorf("topic %q has no partitions", topic)
+			}
+			continue
+		}
+		return nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no kafka brokers configured")
+	}
+	return lastErr
+}
+
+// waitForTopic ждёт появления топика в метаданных брокера.
+//
+// Consumer-группа, которая успела сделать JoinGroup по несуществующему топику,
+// получает пустой assignment без ошибки; создание топика позже не вызывает
+// ребаланс, и ридер молча висит на FetchMessage до перезапуска
+// (segmentio/kafka-go#800, #1314, #1414). Топик обычно создаётся асинхронно
+// продюсером при первой записи, поэтому консюмер должен дождаться топика до
+// вступления в группу, а не после.
+func (c *Client) waitForTopic(ctx context.Context, topic string) error {
+	var lastLog time.Time
+	for {
+		err := c.topicReady(ctx, topic)
+		if err == nil {
+			log.Printf("kafka: topic %q is ready in broker metadata", topic)
+			return nil
+		}
+		if time.Since(lastLog) >= topicWaitLogInterval {
+			log.Printf("kafka: waiting for topic %q: %v", topic, err)
+			lastLog = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(topicPollInterval):
+		}
+	}
+}
+
 // ListenAndExecute циклически читает сообщения топика и передаёт каждое handler'у.
 // Офсет коммитится только после успешного возврата handler'а (at-least-once):
 // при ошибке handler'а сообщение не коммитится и будет перечитано после перезапуска.
 // Изоляцию ошибок (retry/skip/DLQ) обеспечивает обёртка над handler'ом — при
 // ошибке луп возвращает управление, а решение о перезапуске принимает вызывающий.
 func (c *Client) ListenAndExecute(ctx context.Context, topic, group string, handler func(kafka.Message) error) error {
+	if err := c.waitForTopic(ctx, topic); err != nil {
+		return err
+	}
+
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:     c.brokers,
 		GroupID:     group,
@@ -198,6 +271,12 @@ func (c *Client) ListenAndExecute(ctx context.Context, topic, group string, hand
 		// MinBytes намеренно не задан (по умолчанию 1): с MinBytes: 10e3 и без
 		// MaxWaitTime консьюмер захлёбывается на разреженных топиках — мелкие
 		// сообщения не доставляются, пока не накопится 10KB.
+		//
+		// Logger/ErrorLogger обязательны: без них служебные сообщения kafka-go
+		// («received empty assignments for group», ошибки JoinGroup) уходят в никуда,
+		// и зависший консюмер выглядит как живой с чистым логом.
+		Logger:      kafka.LoggerFunc(log.Printf),
+		ErrorLogger: kafka.LoggerFunc(log.Printf),
 	})
 	defer r.Close()
 

@@ -69,6 +69,15 @@ services:
       - backend
     restart: unless-stopped
     logging: *default-logging
+    # Готовность к соединениям: init-скрипты образа выполняются уже после старта
+    # сервера, поэтому консюмерам (audit-log) нужен именно этот маркер, а не
+    # service_started — иначе они стартуют в момент прогрева и повисают.
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --host 127.0.0.1 --user \"$${CLICKHOUSE_USER:-default}\" --password \"$${CLICKHOUSE_PASSWORD:-}\" --query 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   redis:
     image: redis:7-alpine
@@ -120,6 +129,17 @@ services:
       - backend
     restart: unless-stopped
     logging: *default-logging
+    # Готовность брокера: консюмерам (audit-log, user-registration) важно дождаться,
+    # пока KRaft-брокер реально инициализирован и отвечает на Metadata-запросы
+    # (api-versions проходит слишком рано — консюмер подключается и висит на FetchMessage).
+    # Бустрап — INTERNAL-листенер (localhost:29092): EXTERNAL advertise'ится на адрес
+    # хоста, который изнутри контейнера недостижим, и kafka-topics.sh на нём падает.
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter
@@ -316,7 +336,7 @@ services:
       postgres:
         condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
     networks:
       - backend
     restart: unless-stopped
@@ -372,9 +392,9 @@ services:
       <<: *common-env
     depends_on:
       kafka:
-        condition: service_started
+        condition: service_healthy
       clickhouse:
-        condition: service_started
+        condition: service_healthy
     networks:
       - backend
     restart: unless-stopped
