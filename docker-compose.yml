@@ -171,6 +171,29 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  # cAdvisor: ресурсы контейнеров (CPU/память) по каждому контейнеру хоста.
+  # Единый источник для суммарных ячеек Total RAM / Total CPU: только он видит
+  # потребление всех контейнеров сразу — у postgres/kafka/redis/garage своих
+  # метрик ресурсов нет, а экспортеры отдают только бизнес-метрики.
+  # --docker_only — считать только Docker-контейнеры (без системных cgroups);
+  # store_container_labels=false — не вешать на метрики все лейблы контейнера
+  # (иначе com.docker.compose.config_hash плодит новые серии при каждой сборке).
+  # privileged + docker.sock (ro) + /sys — стандартный доступ к cgroups/Docker API.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.62.0
+    container_name: cadvisor
+    command:
+      - "--docker_only=true"
+      - "--store_container_labels=false"
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /sys:/sys:ro
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
+
   prometheus:
     image: prom/prometheus:latest
     container_name: prometheus

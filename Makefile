@@ -10,7 +10,7 @@ COMPOSE ?= docker compose
 SERVICES := api-gateway telegram-gateway user-registration audit-log
 
 INFRA := postgres clickhouse redis kafka \
-	postgres-exporter redis-exporter kafka-exporter \
+	postgres-exporter redis-exporter kafka-exporter cadvisor \
 	prometheus grafana alertmanager garage garage-webui
 
 .PHONY: help infra dev micro-up micro-down down
