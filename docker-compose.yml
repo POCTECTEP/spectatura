@@ -179,6 +179,12 @@ services:
   # store_container_labels=false — не вешать на метрики все лейблы контейнера
   # (иначе com.docker.compose.config_hash плодит новые серии при каждой сборке).
   # privileged + docker.sock (ro) + /sys — стандартный доступ к cgroups/Docker API.
+  # Сокет containerd обязателен, когда Docker использует containerd image store
+  # (storage driver "overlayfs" — его сообщает OrbStack): без него docker-фабрика
+  # не регистрируется и cAdvisor отдаёт только корневую cgroup без имён
+  # контейнеров — ячейки Total RAM/CPU остаются с No data. Путь зависит от
+  # окружения: Linux — /run/containerd/containerd.sock (дефолт), OrbStack (macOS)
+  # — /run/docker/containerd/containerd.sock внутри VM; задаётся в .env.
   cadvisor:
     image: ghcr.io/google/cadvisor:v0.62.0
     container_name: cadvisor
@@ -188,6 +194,7 @@ services:
     privileged: true
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${CADVISOR_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}:/run/containerd/containerd.sock:ro
       - /sys:/sys:ro
     networks:
       - backend
