@@ -191,6 +191,10 @@ services:
     command:
       - "--docker_only=true"
       - "--store_container_labels=false"
+      # Дисковые метрики (container_fs_*) в дашборде не используются, а без
+      # смонтированного /var/lib/docker cAdvisor не может stat'ить rootfs
+      # контейнеров и каждый цикл спамит ошибками fsHandler — отключаем сбор disk.
+      - "--disable_metrics=disk"
     privileged: true
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
