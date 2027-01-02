@@ -171,6 +171,40 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  # cAdvisor: ресурсы контейнеров (CPU/память) по каждому контейнеру хоста.
+  # Единый источник для суммарных ячеек Total RAM / Total CPU: только он видит
+  # потребление всех контейнеров сразу — у postgres/kafka/redis/garage своих
+  # метрик ресурсов нет, а экспортеры отдают только бизнес-метрики.
+  # --docker_only — считать только Docker-контейнеры (без системных cgroups);
+  # store_container_labels=false — не вешать на метрики все лейблы контейнера
+  # (иначе com.docker.compose.config_hash плодит новые серии при каждой сборке).
+  # privileged + docker.sock (ro) + /sys — стандартный доступ к cgroups/Docker API.
+  # Сокет containerd обязателен, когда Docker использует containerd image store
+  # (storage driver "overlayfs" — его сообщает OrbStack): без него docker-фабрика
+  # не регистрируется и cAdvisor отдаёт только корневую cgroup без имён
+  # контейнеров — ячейки Total RAM/CPU остаются с No data. Путь зависит от
+  # окружения: Linux — /run/containerd/containerd.sock (дефолт), OrbStack (macOS)
+  # — /run/docker/containerd/containerd.sock внутри VM; задаётся в .env.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.62.0
+    container_name: cadvisor
+    command:
+      - "--docker_only=true"
+      - "--store_container_labels=false"
+      # Дисковые метрики (container_fs_*) в дашборде не используются, а без
+      # смонтированного /var/lib/docker cAdvisor не может stat'ить rootfs
+      # контейнеров и каждый цикл спамит ошибками fsHandler — отключаем сбор disk.
+      - "--disable_metrics=disk"
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${CADVISOR_CONTAINERD_SOCKET:-/run/containerd/containerd.sock}:/run/containerd/containerd.sock:ro
+      - /sys:/sys:ro
+    networks:
+      - backend
+    restart: unless-stopped
+    logging: *default-logging
+
   prometheus:
     image: prom/prometheus:latest
     container_name: prometheus
