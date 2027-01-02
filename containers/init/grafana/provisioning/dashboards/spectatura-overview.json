@@ -303,7 +303,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum(container_memory_working_set_bytes{name!=\"\"})",
+          "expr": "sum(container_memory_rss{name!=\"\"})",
           "instant": true,
           "legendFormat": "",
           "range": false,
