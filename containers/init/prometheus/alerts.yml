@@ -12,6 +12,24 @@ groups:
         annotations:
           summary: 'Target {{ $labels.job }} ({{ $labels.instance }}) down более 5 минут'
 
+      # Падение самого сервиса при живом экспортёре: up==0 тут не сработает,
+      # потому что экспортёр-то отвечает. Ловим по метрикам здоровья бэкенда.
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'PostgreSQL недоступен: экспортёр не может подключиться к базе'
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Redis недоступен: экспортёр не может подключиться к редису'
+
   - name: pipeline
     rules:
       # Лаг консюмер-группы Kafka: консюмер отстаёт от продакшента.
