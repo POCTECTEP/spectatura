@@ -239,12 +239,105 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "DOWN"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "UP"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 106,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "pg_up",
+          "instant": true,
+          "legendFormat": "postgres",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "redis_up",
+          "instant": true,
+          "legendFormat": "redis",
+          "range": false,
+          "refId": "B"
+        }
+      ],
+      "title": "Здоровье бэкендов",
+      "type": "stat"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 6
+        "y": 10
       },
       "id": 105,
       "panels": [],
@@ -279,7 +372,7 @@
         "h": 5,
         "w": 12,
         "x": 0,
-        "y": 7
+        "y": 11
       },
       "id": 12,
       "options": {
@@ -341,7 +434,7 @@
         "h": 5,
         "w": 12,
         "x": 12,
-        "y": 7
+        "y": 11
       },
       "id": 13,
       "options": {
@@ -381,7 +474,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 12
+        "y": 16
       },
       "id": 101,
       "panels": [],
@@ -421,7 +514,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 13
+        "y": 17
       },
       "id": 4,
       "options": {
@@ -458,7 +551,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 21
+        "y": 25
       },
       "id": 102,
       "panels": [],
@@ -498,7 +591,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 22
+        "y": 26
       },
       "id": 5,
       "options": {
@@ -595,7 +688,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 22
+        "y": 26
       },
       "id": 6,
       "options": {
@@ -660,7 +753,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 22
+        "y": 26
       },
       "id": 7,
       "options": {
@@ -697,7 +790,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 30
+        "y": 34
       },
       "id": 103,
       "panels": [],
@@ -737,7 +830,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 31
+        "y": 35
       },
       "id": 8,
       "options": {
@@ -826,7 +919,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 31
+        "y": 35
       },
       "id": 9,
       "options": {
@@ -863,7 +956,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 39
+        "y": 43
       },
       "id": 104,
       "panels": [],
@@ -904,7 +997,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 40
+        "y": 44
       },
       "id": 10,
       "options": {
@@ -979,7 +1072,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 40
+        "y": 44
       },
       "id": 11,
       "options": {
